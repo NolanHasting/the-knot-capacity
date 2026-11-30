@@ -57,7 +57,9 @@
   el('estimateNote').textContent=e?(estimateNotes[e.basis]||'Estimated occupancy'):
    (lastEstimate?'Showing the previous estimate':'Waiting for a count');
   el('comparison').textContent=ctx.live&&Number.isFinite(d.typicalNow)?(d.count===d.typicalNow?'Typical for this hour':Math.abs(d.count-d.typicalNow)+' '+(d.count>d.typicalNow?'above':'below')+' average'):'';
-  el('hoursNow').textContent=d?.open?'Closes at '+clock(M.close(M.parts(Date.now()).dow)):'';
+  const local=KnotSchedule.parts(new Date());
+  const closingHour=d?.schedule?.date===local.day?d.schedule.hours[1]:KnotSchedule.schedule(local).hours[1];
+  el('hoursNow').textContent=d?.open?'Closes at '+clock(closingHour*60):'';
   windows(d);
  };
  const controls=[el('climbLimit'),el('climbDuration'),el('climbPeriod')];
