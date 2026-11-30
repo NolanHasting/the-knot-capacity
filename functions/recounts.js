@@ -7,7 +7,7 @@ const MAX_PAUSE=6; // minutes between consecutive downward steps in one recount
 // One marked recount per downward episode. Flat readings can occur between
 // decreases; an increase, an extended pause, or a collection gap starts a new one.
 function groupDrops(points){
- const ordered=(points||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp)))
+ const ordered=(points||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp))&&L.allowed(p.timestamp))
   .slice().sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  const events=[];let previous=null,active=null;
  for(const point of ordered){
@@ -92,7 +92,7 @@ function update(state={},previous,reading,now){
   departureRate:rate,estimateBasis:estimatedNow===null?'insufficient_recounts':'recount_adjusted'};
 }
 function inspect(points){
- const ordered=(points||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp)))
+ const ordered=(points||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp))&&L.allowed(p.timestamp))
   .slice().sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  let state={},previous=null;const results=[];
  for(const point of ordered){

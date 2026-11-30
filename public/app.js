@@ -204,7 +204,7 @@ function render(d){
  renderCount(closed||state==='offline'||!Number.isFinite(d.count)?'—':d.count);
  $('status').textContent=live?({GREAT:'Quiet',GOOD:'Moderate',BAD:'Very busy',QUIET:'Quiet',MODERATE:'Moderate',BUSY:'Busy','VERY BUSY':'Very busy','AT CAPACITY':'At capacity'}[d.label]||''):'';
  $('status').style.color=live?color:delayed?'#ffc65c':'#ff6767';
- $('open').textContent=closed?'Outside regular hours':live?'':delayed?'Last reported count':'Count unavailable';
+ $('open').textContent=closed?(d.closureNotice?'Holiday closure':'Outside gym hours'):live?'':delayed?'Last reported count':'Count unavailable';
  const movement=live?(d.trend==='rising'?['↑','Getting busier']:d.trend==='falling'?['↓','Getting quieter']:['→','Steady']):null;
  $('trend').textContent=movement?movement[0]+' '+movement[1]:'No live trend';
  $('trend').style.color=live?'#fff':'#aaa';

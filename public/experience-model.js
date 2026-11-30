@@ -1,5 +1,6 @@
 'use strict';
 (function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.KnotExperience=api;})(globalThis,function(){
+ const Schedule=typeof module==='object'&&module.exports?require('./schedule'):globalThis.KnotSchedule;
  const MIN=60000,TZ='America/New_York',DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
  const fmt=new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  const parts=ms=>{const o=Object.fromEntries(fmt.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return {date:o.year+'-'+o.month+'-'+o.day,dow:DAYS.indexOf(o.weekday),minute:Number(o.hour)*60+Number(o.minute)};};
@@ -42,7 +43,8 @@
   for(let offset=1;offset<=days;offset++){
    const date=new Date(p.date+'T12:00:00Z');date.setUTCDate(date.getUTCDate()+offset);
    const dow=date.getUTCDay(),iso=date.toISOString().slice(0,10);let best=null;
-   for(let start=Math.max(420,s.period[0]);start+s.duration<=Math.min(close(dow)-60,s.period[1]);start+=30){
+   const hours=Schedule.schedule({day:iso,dow}).hours;
+   for(let start=Math.max(hours[0]*60,s.period[0]);start+s.duration<=Math.min(hours[1]*60-60,s.period[1]);start+=30){
     const values=[],supports=[];
     for(let t=start;t<start+s.duration;t+=15){
      const cell=lookup.get(dow+'-'+Math.floor(t/60));
@@ -88,7 +90,7 @@
  function untaperedEnd(d,dow){
   // The provisional forecast tapers over 75 minutes. V4 tapers over 45.
   // Keep a full hour away from close even when V4 is active.
-  return close(dow)-(d.forecast?.modelVersion==='recount-seasonal-v4'?60:75);
+  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-(d.forecast?.modelVersion==='recount-seasonal-v4'?60:75);
  }
  function quieterLater(d,now=Date.now()){
   if(d?.dataState==='closed')return {state:'closed'};

@@ -154,3 +154,5 @@ button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible,
 
 .recount-mark{fill:var(--recount)}
 .missing-link{color:var(--ink);text-underline-offset:3px}
+
+.closure-banner{background:#9f2424;color:#fff;padding:10px 14px;border-radius:8px;font-size:.875rem;line-height:1.5;margin:0 0 16px}.closure-banner[hidden]{display:none}

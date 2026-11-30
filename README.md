@@ -61,3 +61,9 @@ firebase emulators:exec --project demo-knot-launch --only auth,firestore,functio
 ```
 
 Climb the Knot is an independent project. The gym publishes the underlying count on its [official website](https://climbtheknot.com/).
+
+### Holiday hours
+
+The date-specific calendar in `functions/schedule.js` covers November 2026 through January 2027 in America/New_York. Its identical browser copy, `public/schedule.js`, drives the red closure notice and planning windows. Normal hours resume January 11, 2027. Only closed periods are excluded; observations during the shortened opening hours remain eligible.
+
+Collection, historical averages, recount training, calibration, forecasts and recommendations use this calendar. Deployment runs an idempotent rebuild of saved weekly aggregates, daily summaries and the seasonal model from eligible raw observations. Raw history is preserved. Update both calendar copies together; the holiday regression tests enforce that they match.

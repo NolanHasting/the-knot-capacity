@@ -16,7 +16,7 @@ function dailyBins(doc){
   const stamp=Date.parse(r.timestamp);
   if(!Number.isFinite(stamp)||!Number.isFinite(r.count)||r.count<0)continue;
   const local=L.parts(new Date(stamp));
-  if(local.day!==(doc.date||local.day))continue;
+  if(local.day!==(doc.date||local.day)||!L.openNow(local))continue;
   const slot=Math.floor(minutes(local)/15)*15;
   const b=bins.get(slot)||{sum:0,n:0};
   b.sum+=r.count;b.n++;bins.set(slot,b);
@@ -24,7 +24,7 @@ function dailyBins(doc){
  return bins;
 }
 function historical(doc,date){
- const points=(Array.isArray(doc?.points)?doc.points:[]).filter(x=>Number.isFinite(x.count)&&x.count>=0&&Number.isFinite(Date.parse(x.timestamp))&&L.parts(new Date(x.timestamp)).day===date)
+ const points=(Array.isArray(doc?.points)?doc.points:[]).filter(x=>Number.isFinite(x.count)&&x.count>=0&&Number.isFinite(Date.parse(x.timestamp))&&L.parts(new Date(x.timestamp)).day===date&&L.allowed(x.timestamp))
   .map(x=>({timestamp:x.timestamp,count:x.count})).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  const values=points.map(x=>x.count), bins=dailyBins({...doc,date});
  return {mode:'historical',date,points,quarterHours:Array.from(bins,([slot,b])=>({minute:slot,count:Math.round(b.sum/b.n),samples:b.n})).sort((a,b)=>a.minute-b.minute),
@@ -35,7 +35,7 @@ function historical(doc,date){
 function weekdayOf(date){return L.parts(new Date(date+'T12:00:00Z')).dow;}
 function samples(bin){return Math.max(1,bin.samples||1);}
 function future(date,records){
- const dow=weekdayOf(date),range=L.HOURS[dow],other=Array.isArray(records)?records:[];
+ const dow=weekdayOf(date),range=L.hoursFor({day:date,dow}),other=Array.isArray(records)?records:[];
  const valid=other.filter(r=>dateOnly(r.date)&&r.date<date&&((Array.isArray(r.points)&&r.points.length)||(Array.isArray(r.bins)&&r.bins.length)));
  const same=valid.filter(r=>weekdayOf(r.date)===dow);
  const baseline=same.length>=2?same:valid;
@@ -44,7 +44,7 @@ function future(date,records){
  // departure rate. Only actual ending recounts are headcount anchors.
  const daily=baseline.map(r=>{
   if(Array.isArray(r.bins)&&r.bins.length){
-   return {date:r.date,bins:new Map(r.bins.filter(x=>Number.isFinite(x.minute)&&Number.isFinite(x.count))
+   return {date:r.date,bins:new Map(r.bins.filter(x=>Number.isFinite(x.minute)&&Number.isFinite(x.count)&&L.openNow({day:r.date,dow:weekdayOf(r.date),hour:Math.floor(x.minute/60),minute:x.minute%60}))
     .map(x=>[x.minute,{sum:x.count*samples(x),n:samples(x)}]))};
   }
   return {date:r.date,bins:dailyBins({date:r.date,points:r.points||[]})};
@@ -55,6 +55,7 @@ function future(date,records){
   // requested time most weight. Each day contributes at most one observation.
   // This captures the lunch/evening curve without over-weighting busy polling.
   const means=daily.map(r=>{
+   if(!L.openNow({day:r.date,dow:weekdayOf(r.date),hour:Math.floor(minute/60),minute:minute%60}))return null;
    let total=0,weights=0;
    for(const offset of [-30,-15,0,15,30]){
     const bin=r.bins.get(minute+offset);
