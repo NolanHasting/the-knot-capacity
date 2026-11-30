@@ -3,7 +3,7 @@ const L=require('./logic');
 const SNAPSHOT_MINUTES=[15,30,60];
 const toMinute=p=>p.hour*60+p.minute;
 function compactDay(date,points){
- const bins=new Map(),valid=(points||[]).filter(x=>Number.isFinite(x.count)&&x.count>=0&&Number.isFinite(Date.parse(x.timestamp)));
+ const bins=new Map(),valid=(points||[]).filter(x=>Number.isFinite(x.count)&&x.count>=0&&Number.isFinite(Date.parse(x.timestamp))&&L.allowed(x.timestamp));
  for(const p of valid){
   const local=L.parts(new Date(p.timestamp));if(local.day!==date)continue;
   const key=Math.floor(toMinute(local)/15)*15;
@@ -53,19 +53,20 @@ function matchObservation(readings,target,tolerance=5){
  return distance<=tolerance?best:null;
 }
 function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null){
- const rows=[...(readings||[])].sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
+ const rows=[...(readings||[])].filter(x=>L.allowed(x.timestamp)).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  // Additional weak-label analysis includes *all* candidate recounts.
- const allDrops=(recountEvents||[]).filter(e=>e.drop>0);
+ const allDrops=(recountEvents||[]).filter(e=>e.drop>0&&L.allowed(e.timestamp));
  const groups={};
  for(const n of SNAPSHOT_MINUTES)groups[n]={sourceErrors:[],baselineErrors:[],recountErrors:[],bands:0,bandHits:0};
  const model=requestedModel||snapshots?.at(-1)?.modelVersion||'v3-recount-provisional';
  for(const s of snapshots||[]){
   if((s.modelVersion||'v3-recount-provisional')!==model)continue;
   const start=Date.parse(s.createdAt);
-  if(!Number.isFinite(start))continue;
+  if(!Number.isFinite(start)||!L.allowed(s.createdAt))continue;
   for(const n of SNAPSHOT_MINUTES){
    const f=s.targetMinutes?.[n];if(!f||!Number.isFinite(f.predicted))continue;
    const target=start+n*60000;
+   if(!L.allowed(target))continue;
    const observed=matchObservation(rows,target);
    if(!observed)continue;
    const g=groups[n];g.sourceErrors.push(Math.abs(f.predicted-observed.count));

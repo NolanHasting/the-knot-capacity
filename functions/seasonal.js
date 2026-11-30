@@ -33,6 +33,7 @@ function train(docs,now=new Date()){
   for(let minute=hours[dow][0]*60;minute<hours[dow][1]*60;minute+=SLOT){
    let sum=0,sumSquares=0,weightSum=0,used=0;
    for(const [date,unsorted] of byDay){
+    if(!L.openNow({day:date,dow:unsorted[0].weekday,hour:Math.floor(minute/60),minute:minute%60}))continue;
     const items=unsorted.slice().sort((a,b)=>a.minute-b.minute);
     const same=items[0].weekday===dow;
     let left=null,right=null;
@@ -171,7 +172,7 @@ function backtest(docs,now=new Date()){
 }
 function futureDay(date,seasonal){
  const local=L.parts(new Date(date+'T17:00:00Z')),dow=local.dow;
- const [open,close]=L.HOURS[dow],points=[];
+ const [open,close]=L.hoursFor(local),points=[];
  for(let m=open*60;m<close*60;m+=SLOT){
   const fit=profile(seasonal,{dow,hour:Math.floor(m/60),minute:m%60});
   const untilClose=close*60-m;

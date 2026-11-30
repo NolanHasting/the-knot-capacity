@@ -136,6 +136,7 @@ for (let h = 7; h <= 23; h += mobile ? 4 : 2) {
    if(controller.signal.aborted)return;
    if(!res.ok||!d.ok)throw Error(d.error||'Unable to load date');
    const label=dayFmt.format(new Date(date+'T12:00:00Z'));
+   if(d.closed){summary.textContent=label+' · Closed';note.textContent=d.note;showSeries();clearChart(d.note);return;}
    if(d.mode==='historical'){
     summary.textContent=label+(d.summary.readings?' · avg. '+d.summary.average+' · peak '+d.summary.max:' · No counts recorded');
     legend.textContent='Reported';

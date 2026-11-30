@@ -54,20 +54,21 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
    tx.get(STATUS),tx.get(dayRef),tx.get(WEEKLY),tx.get(SEASONAL)]);
   if(prevSnap.exists&&prevSnap.data().lastMinuteId===minuteId)return; // retry-safe once per minute
   const old=prevSnap.exists?prevSnap.data():{},day=daySnap.exists?daySnap.data():{points:[]};
-  const weekly=weeklySnap.exists?weeklySnap.data():{total:0,started:now.toISOString()};
-  const oldRecent=(old.recent||[]).filter(x=>now-Date.parse(x.timestamp)<50*60000);
+  const savedWeekly=weeklySnap.data();
+  const weekly=savedWeekly?.scheduleVersion===L.Schedule.VERSION?savedWeekly:{total:0,started:now.toISOString()};
+  const oldRecent=(old.recent||[]).filter(x=>now-Date.parse(x.timestamp)<50*60000&&L.allowed(x.timestamp));
   const rate=L.slope(oldRecent,now,count),direction=L.trend(rate,true);
   const priorPoint=oldRecent.length?oldRecent[oldRecent.length-1]:null;
-  const correction=R.update(old.recountModel||{},priorPoint,count,now);
+  const correction=R.update(old.scheduleVersion===L.Schedule.VERSION?old.recountModel||{}:{},priorPoint,count,now);
   const nextWeekly=L.addWeekly(weekly,p,count);
   const model=modelSnap.exists?modelSnap.data():null;
   // Staff recounts provide calibration labels; raw drop sizes are NOT departures.
   // Keep current source count as the visible, continuous anchor of the chart.
-  const projection=model?.seasonal?.days>=3&&model.seasonal.recounts>=6?
+  const projection=model?.scheduleVersion===L.Schedule.VERSION&&model?.seasonal?.days>=3&&model.seasonal.recounts>=6?
    S.project(count,rate,model.seasonal,now,model.calibration):
    L.forecast(count,rate,nextWeekly,now,null);
   const sample={timestamp:now.toISOString(),count};
-  const status={...L.crowd(count,true),open:true,count,trend:direction.key,trendLabel:direction.label,trendArrow:direction.arrow,
+  const status={scheduleVersion:L.Schedule.VERSION,...L.crowd(count,true),open:true,count,trend:direction.key,trendLabel:direction.label,trendArrow:direction.arrow,
    trendPer30:rate,forecast:projection,updated:now.toISOString(),sourceUpdated:now.toISOString(),
    lastLogged:now.toISOString(),lastMinuteId:minuteId,recent:[...oldRecent,sample].slice(-50),
    recountModel:correction.state,estimatedNow:correction.estimatedNow,
@@ -87,7 +88,7 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
    const id=p.day+'_'+Date.parse(correction.event.startTimestamp);
    tx.set(db.collection('recountEvents').doc(id),correction.event);
   }
-  tx.set(WEEKLY,{...nextWeekly,total:(weekly.total||0)+1});
+  tx.set(WEEKLY,{...nextWeekly,scheduleVersion:L.Schedule.VERSION,total:(weekly.total||0)+1});
   tx.set(STATUS,status);
  });
 });
@@ -102,12 +103,14 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
   const now=new Date(),p=L.parts(now);
   const [s,d,w,a]=await Promise.all([STATUS.get(),db.collection('days').doc(p.day).get(),WEEKLY.get(),db.collection('system').doc('forecastAccuracy').get()]);
   if(!s.exists){res.status(503).set('Cache-Control','no-store').json({ok:false,error:'No reading exists yet. Check that collectOccupancy is deployed, enabled, and running in Firebase Scheduler.'});return;}
-  const status=s.data(),weekly=w.exists?w.data():{};
+  const status=s.data(),weekly=w.data()?.scheduleVersion===L.Schedule.VERSION?w.data():{};
   const response=L.summarize(status,d.exists?d.data():{},weekly,now);
   // Schedule and collection health are independent. A failed opening/closing
   // collector must never make yesterday's CLOSED/OPEN state look current.
   const runtime=health(status,now);
   response.open=runtime.scheduledOpen;
+  response.schedule={...L.Schedule.schedule(p),date:p.day};
+  response.closureNotice=L.Schedule.notice(p);
   if(!runtime.scheduledOpen){
    response.count=null;response.level='closed';response.label='CLOSED';
    response.forecast=null;response.trend='closed';
@@ -163,13 +166,15 @@ exports.getHistory=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
  if(days< -120||days>30){res.status(400).json({ok:false,error:'Choose a date within the past 120 days or next 30 days.'});return;}
  try{
   let response;
-  if(days<=0){
+  if(!L.hoursFor({day:date,dow:L.parts(new Date(date+'T12:00:00Z')).dow})[1]){
+   response={mode:days<=0?'historical':'future',date,points:[],quarterHours:[],closed:true,summary:{readings:0,average:null,min:null,max:null},note:'Gym closed · '+L.Schedule.schedule({day:date}).reason};
+  }else if(days<=0){
    const doc=await db.collection('days').doc(date).get();
    response=H.historical(doc.exists?doc.data():{points:[]},date);
   }else{
    const model=await SEASONAL.get();
    const trained=model.exists?model.data():null;
-   const season=trained?.seasonal;
+   const season=trained?.scheduleVersion===L.Schedule.VERSION?trained.seasonal:null;
    if(season?.days>=3&&season.recounts>=6)response=S.futureDay(date,season);
    // A trained model can have no supported observations for a particular
    // weekday/hour; in that case preserve the historical source-based fallback.
@@ -234,7 +239,7 @@ exports.trainSeasonalForecast=onSchedule({schedule:'20 4 * * *',timeZone:L.TZ,
  const records=dayDocs.docs.map(d=>({...d.data(),date:d.id})).filter(d=>Array.isArray(d.points)&&d.points.length);
  const seasonal=S.train(records,now);
  const calibration=S.backtest(records,now);
- await SEASONAL.set({seasonal,calibration,updatedAt:now.toISOString(),recordDays:records.length});
+ await SEASONAL.set({scheduleVersion:L.Schedule.VERSION,seasonal,calibration,updatedAt:now.toISOString(),recordDays:records.length});
  logger.info('Seasonal model trained',{recordDays:records.length,recounts:seasonal.recounts,
   calibratedHorizons:Object.values(calibration.horizons).filter(x=>x.p80!==null).length});
 });

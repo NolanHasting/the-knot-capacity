@@ -1,5 +1,6 @@
 'use strict';
-const TZ='America/New_York';
+const Schedule=require('./schedule');
+const TZ=Schedule.TZ;
 // 100 is the venue's stated policy/reference limit, not a restriction on observed source counts.
 const MAX=100;
 const HOURS={0:[7,22],1:[7,23],2:[7,23],3:[7,23],4:[7,23],5:[7,23],6:[7,22]};
@@ -10,8 +11,10 @@ function parts(date){
  const o=Object.fromEntries(chunks.map(c=>[c.type,c.value]));
  return {day:`${o.year}-${o.month}-${o.day}`,dow:DAYS.indexOf(o.weekday),hour:+o.hour,minute:+o.minute};
 }
-function openNow(p){const r=HOURS[p.dow];return !!r&&p.hour>=r[0]&&p.hour<r[1];}
-function remainingMinutes(p){return Math.max(0,HOURS[p.dow][1]*60-(p.hour*60+p.minute));}
+const hoursFor=p=>Schedule.schedule(p).hours;
+const openNow=Schedule.open;
+const allowed=Schedule.allowed;
+function remainingMinutes(p){return openNow(p)?Math.max(0,hoursFor(p)[1]*60-(p.hour*60+p.minute)):0;}
 function crowd(count,open){
  if(!open)return {level:'closed',label:'CLOSED',color:'#98A29B'};
  if(count>=100)return {level:'atCapacity',label:'AT CAPACITY',color:'#FF6C67'};
@@ -24,7 +27,7 @@ function crowd(count,open){
 // does not define an hour-long trend. Require >=10 minutes of observed span.
 function slope(points,now,count){
  const latest=now.getTime();
- const rows=[...(points||[]),{timestamp:now.toISOString(),count}].filter(r=>Number.isFinite(r.count)&&Number.isFinite(Date.parse(r.timestamp)))
+ const rows=[...(points||[]),{timestamp:now.toISOString(),count}].filter(r=>Number.isFinite(r.count)&&Number.isFinite(Date.parse(r.timestamp))&&allowed(r.timestamp))
   .map(r=>({x:(Date.parse(r.timestamp)-latest)/60000,y:r.count}))
   .filter(r=>r.x>=-45&&r.x<=0).sort((a,b)=>a.x-b.x);
  // Any rapid decrease can be a staff reconciliation, not a sustained departure trend.
@@ -48,7 +51,7 @@ function slope(points,now,count){
 // Require a reading within five minutes of the target timestamp to avoid
 // presenting misleading comparisons across missing collection periods.
 function reportedChange30(points,now=new Date()){
- const rows=(points||[]).filter(x=>Number.isFinite(x.count)&&Number.isFinite(Date.parse(x.timestamp)))
+ const rows=(points||[]).filter(x=>Number.isFinite(x.count)&&Number.isFinite(Date.parse(x.timestamp))&&allowed(x.timestamp))
   .sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  if(rows.length<2)return null;
  const latest=rows[rows.length-1],latestTime=Date.parse(latest.timestamp);
@@ -103,6 +106,7 @@ function updateBucket(prev,p,count){
   completedDays,completedMeanSum,activeSum,activeN};
 }
 function addWeekly(weekly,p,count){
+ if(!openNow(p))return weekly;
  const key=`${p.dow}-${p.hour}`;
  const quarterKey=`${p.dow}-${p.hour*4+Math.floor(p.minute/15)}`;
  const quarter=weekly.quarter||{};
@@ -129,7 +133,7 @@ function best(weekly,now=new Date(),liveForecast=null,forecastTimestamp=null){
  // Prefer today's live forecast over historical hourly averages when available.
  // Ignore the closing hour: the forced closing taper is not a useful climbing slot.
  if(liveForecast&&Array.isArray(liveForecast.points)&&Number.isFinite(Date.parse(forecastTimestamp))){
-  const hourGroups=new Map(),closing=HOURS[p.dow][1];
+  const hourGroups=new Map(),closing=hoursFor(p)[1];
   for(const point of liveForecast.points){
    if(!Number.isFinite(point.count)||!Number.isFinite(point.minutes)||point.minutes===0)continue;
    const at=parts(new Date(Date.parse(forecastTimestamp)+point.minutes*60000));
@@ -148,7 +152,7 @@ function best(weekly,now=new Date(),liveForecast=null,forecastTimestamp=null){
   if(options.length)return options.sort((a,b)=>a.average-b.average||a.hour-b.hour).slice(0,4);
  }
  // Only suggest future hours TODAY (not closed hours, not past slots).
- for(let h=Math.max(HOURS[p.dow][0],Math.ceil(minNow/60));h<HOURS[p.dow][1]-1;h++){
+ for(let h=Math.max(hoursFor(p)[0],Math.ceil(minNow/60));h<hoursFor(p)[1]-1;h++){
   const t=typical(weekly,{dow:p.dow,hour:h});
   // Avoid declaring an hour 'quiet' based on only a handful of minutes.
   if(t.average===null||t.samples<10)continue;
@@ -225,7 +229,7 @@ function forecast(count,rate,weekly,now,correction=null){
   disclaimer:'The shaded band shows a plausible range, not a calibrated confidence level. Zero at closing is assumed.'};
 }
 function summarize(status,day,week,now=new Date()){
- const recent=(day&&day.points)||[],p=parts(now);
+ const recent=((day&&day.points)||[]).filter(x=>allowed(x.timestamp)),p=parts(now);
  const current=status||{open:false,count:null,label:'CLOSED',level:'closed',color:'#98A29B',updated:null};
  const currentTypical=typical(week||{},p);
  const dataPoints=week&&week.total?week.total:0,count=current.count;
@@ -236,4 +240,4 @@ function summarize(status,day,week,now=new Date()){
   note:dataPoints<30?'Baseline building: early patterns are provisional.':dataPoints<500?'Early patterns emerging.':'Historical patterns are developing.',
   insight:current.open?`${count} people last counted. `+(currentTypical.average===null?'Same-hour history is still building.':`Typical for this weekday and hour: ${currentTypical.average} (${currentTypical.days} days).`):'Outside configured gym hours. CLOSED is based on the schedule.'};
 }
-module.exports={TZ,MAX,HOURS,parts,openNow,remainingMinutes,crowd,slope,reportedChange30,trend,typical,forecast,addWeekly,heatmap,best,summarize};
+module.exports={Schedule,hoursFor,allowed,TZ,MAX,HOURS,parts,openNow,remainingMinutes,crowd,slope,reportedChange30,trend,typical,forecast,addWeekly,heatmap,best,summarize};
