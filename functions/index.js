@@ -288,14 +288,14 @@ exports.recordProductEvent=onRequest({region:REGION,memory:'256MiB',timeoutSecon
    const [q,v,s,d]=await Promise.all([tx.get(quota),tx.get(visitorRef),tx.get(sessionRef),tx.get(daily)]);
    const limits=q.data()||{},current=d.data()||{},previous=v.data()||{};
    if((limits.total||0)>=100||(current.accepted||0)>=20000)return false;
-   // Count a session only once. Deduplicate page_view for the same session.
+   // Count sessions once; count each new page load while deduplicating its repeated event.
    if(s.exists&&s.data().visitor!==visitor)return false;
-   if(s.exists&&event.event==='page_view'&&s.data().pageView)return false;
+   if(P.duplicatePageView(s.data(),event))return false;
    const isNew=!v.exists,newDay=previous.lastDay!==day,newSession=!s.exists;
    const next=P.aggregate(current,event,{isNew,newDay,newSession,returning:!isNew&&newDay&&previous.firstDay!==day});
    tx.set(daily,next);
    tx.set(visitorRef,{firstDay:previous.firstDay||day,lastDay:day,activeDays:(previous.activeDays||0)+(newDay?1:0),expiresAt:new Date(now.getTime()+90*86400000)});
-   tx.set(sessionRef,{visitor,day,pageView:event.event==='page_view'||!!s.data()?.pageView,expiresAt:new Date(now.getTime()+7*86400000)});
+   tx.set(sessionRef,{visitor,day,pageView:event.event==='page_view'||!!s.data()?.pageView,pageViewId:event.event==='page_view'?(event.viewId||null):(s.data()?.pageViewId||null),expiresAt:new Date(now.getTime()+7*86400000)});
    tx.set(quota,{total:(limits.total||0)+1,expiresAt:new Date(now.getTime()+2*86400000)});
    return true;
   });return res.status(result?201:429).json({ok:result});

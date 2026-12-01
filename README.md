@@ -67,3 +67,9 @@ Climb the Knot is an independent project. The gym publishes the underlying count
 The date-specific calendar in `functions/schedule.js` covers November 2026 through January 2027 in America/New_York. Its identical browser copy, `public/schedule.js`, drives the red closure notice and planning windows. Normal hours resume January 11, 2027. Only closed periods are excluded; observations during the shortened opening hours remain eligible.
 
 Collection, historical averages, recount training, calibration, forecasts and recommendations use this calendar. Deployment runs an idempotent rebuild of saved weekly aggregates, daily summaries and the seasonal model from eligible raw observations. Raw history is preserved. Update both calendar copies together; the holiday regression tests enforce that they match.
+
+### Usage measurement
+
+Usage analytics start automatically on the live tracker and widget guide. They count browser visits, return visits, sessions and feature use through the private dashboard and GA4. Privacy & settings provides an opt-out; existing opt-outs remain in effect, including after clearing local planner settings. Previews do not send analytics.
+
+Each page load has a separate view ID, so loading another page or refreshing can add a page view without adding another visitor or session. The backend rejects repeated events with the last recorded view ID in that session and retains its legacy per-session deduplication for older clients. Counts describe browsers, not identified people; disabled JavaScript, blockers, opt-outs and cleared storage affect coverage. No occupancy API requests are counted as website visits.
