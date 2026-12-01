@@ -1,0 +1,30 @@
+'use strict';
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const fs=require('node:fs');
+const {randomUUID}=require('node:crypto');
+const source=fs.readFileSync(require.resolve('../public/analytics-client.js'),'utf8');
+function start({origin='https://climbtheknot.live',preference=null,storageFails=false,local=new Map(),session=new Map(),pathname='/'}={}){
+ if(preference!==null)local.set('knot-analytics-consent',preference);
+ const events=[],scripts=[],listeners={},checkbox={};
+ const storage=map=>({getItem(k){if(storageFails)throw Error('disabled');return map.get(k)||null;},setItem(k,v){if(storageFails)throw Error('disabled');map.set(k,v);},removeItem(k){map.delete(k);}});
+ const window={KNOT_CONFIG:{ga4:'G-TEST123'},addEventListener:(event,callback)=>listeners[event]=callback};
+ const context={window,document:{getElementById:()=>checkbox,referrer:'',createElement:()=>({}),head:{append:s=>scripts.push(s)}},location:{origin,search:'',pathname},localStorage:storage(local),sessionStorage:storage(session),crypto:{randomUUID},URL,URLSearchParams,Intl,Date,fetch:(url,options)=>{events.push({url,...JSON.parse(options.body)});return Promise.resolve({ok:true});}};
+ vm.runInNewContext(source,context);
+ return {window,events,scripts,checkbox,listeners,local,session};
+}
+const first=start();assert.equal(first.checkbox.checked,true);assert.equal(first.events.length,1);assert.equal(first.events[0].event,'page_view');assert(first.events[0].viewId);assert.equal(first.scripts.length,1);
+first.window.knotEvent('plan_view');assert.equal(first.events.at(-1).event,'plan_view');
+assert.equal(first.events[0].visitor,first.events[1].visitor);assert.equal(first.events[0].session,first.events[1].session);
+const second=start({local:first.local,session:first.session,pathname:'/widgets.html'});
+assert.equal(second.events[0].visitor,first.events[0].visitor);assert.equal(second.events[0].session,first.events[0].session);assert.notEqual(second.events[0].viewId,first.events[0].viewId);
+const optedOut=start({preference:'no'});assert.equal(optedOut.checkbox.checked,false);assert.equal(optedOut.events.length,0);assert.equal(optedOut.scripts.length,0);
+optedOut.window.knotEvent('plan_view');assert.equal(optedOut.events.length,0);
+const preview=start({origin:'https://example.web.app'});assert.equal(preview.events.length,0);assert.equal(preview.scripts.length,0);assert.equal(preview.checkbox.disabled,true);
+first.checkbox.checked=false;first.checkbox.onchange();const count=first.events.length;first.window.knotEvent('plan_view');assert.equal(first.events.length,count);assert.equal(first.local.get('knot-analytics-consent'),'no');assert.equal(first.window['ga-disable-G-TEST123'],true);
+second.listeners.storage({key:'knot-analytics-consent',newValue:'no'});const count2=second.events.length;second.window.knotEvent('plan_view');assert.equal(second.events.length,count2);
+first.checkbox.checked=true;first.checkbox.onchange();assert.equal(first.events.length,count+1);assert.equal(first.local.get('knot-analytics-consent'),'yes');
+const noStorage=start({storageFails:true});assert.equal(noStorage.events.length,1);assert.equal(noStorage.events[0].event,'page_view');
+const returningLocal=new Map([['knot-visitor',randomUUID()],['knot-last-visit','2000-01-01']]);
+const returning=start({local:returningLocal});assert.deepEqual(returning.events.map(x=>x.event),['page_view','return_visit']);
+console.log('Default tracking, repeat visits, page loads, opt-out, previews and unavailable storage tests passed');

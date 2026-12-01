@@ -44,10 +44,12 @@ async function token(account,password){
  const report={kind:'suggestion',clientId:randomUUID(),message:'Local launch test '+randomUUID(),contact:randomUUID()+'@example.invalid',contactConsent:true};
  assert.equal((await post('feedback',report,preview)).status,403);
  assert.equal((await post('feedback',report)).status,201);
- const event={event:'page_view',channel:'print',visitor:randomUUID(),session:randomUUID()};
+ const event={event:'page_view',channel:'print',visitor:randomUUID(),session:randomUUID(),viewId:randomUUID()};
  assert.equal((await post('event',event,preview)).status,403);
  assert.equal((await post('event',event)).status,201);
  assert.equal((await post('event',event)).status,429);
+ assert.equal((await post('event',{...event,viewId:randomUUID()})).status,201);
+ assert.equal((await db.doc('productVisitors/'+require('node:crypto').createHash('sha256').update(event.visitor).digest('hex')).get()).data().activeDays,1);
  assert.equal((await call('admin')).status,401);
  const password=randomUUID();
  const [admin,viewer]=await Promise.all([

@@ -14,3 +14,12 @@ const options=[{start:600,end:660,average:20,peak:25},{start:630,end:690,average
 assert.equal(M.pickWindows(options,40).length,3);assert.equal(M.pickWindows(options,10).length,1);assert.equal(M.pickWindows(options,10)[0].peak,25);assert.deepEqual(M.pickWindows([],40),[]);
 const picked=M.pickWindows(options,40);assert.ok(picked.every((row,i)=>i===0||row.start>=picked[i-1].end));
 console.log('Product launch tests passed');
+const viewId='abcdefab-1234-1234-1234-123456789abc';
+const view=P.validateEvent({...e,viewId});assert.equal(view.viewId,viewId);
+assert.throws(()=>P.validateEvent({...e,viewId:'invalid'}));
+assert.equal(P.duplicatePageView({pageView:true,pageViewId:viewId},view),true);
+assert.equal(P.duplicatePageView({pageView:true,pageViewId:id},view),false);
+assert.equal(P.duplicatePageView({pageView:true},e),true); // Legacy clients still deduplicate per session.
+assert.equal(P.duplicatePageView(undefined,view),false);
+const reload=P.aggregate(a,view,{newDay:false,isNew:false,newSession:false});
+assert.equal(reload.events.page_view,2);assert.equal(reload.sessions,1);assert.equal(reload.visitors,1);
