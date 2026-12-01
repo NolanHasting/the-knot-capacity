@@ -7,7 +7,7 @@
   },
   "main": "index.js",
   "scripts": {
-    "test": "node ../tests/holidays.test.js && node ../tests/logic.test.js && node ../tests/seasonal.test.js && node ../tests/reliability.test.js && node ../tests/feedback.test.js && node ../tests/experience.test.js && node ../tests/product.test.js && node ../tests/analytics-client.test.js && node --check ../public/launch.js && node --check ../public/member.js && node --check ../public/sw.js",
+    "test": "node ../tests/holidays.test.js && node ../tests/logic.test.js && node ../tests/seasonal.test.js && node ../tests/occupancy-model.test.js && node ../tests/reliability.test.js && node ../tests/feedback.test.js && node ../tests/experience.test.js && node ../tests/product.test.js && node ../tests/analytics-client.test.js && node --check ../public/launch.js && node --check ../public/member.js && node --check ../public/sw.js",
     "test:emulator": "node ../tests/launch-emulator.test.js"
   },
   "dependencies": {

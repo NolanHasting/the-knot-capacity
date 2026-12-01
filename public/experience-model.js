@@ -90,7 +90,7 @@
  function untaperedEnd(d,dow){
   // The provisional forecast tapers over 75 minutes. V4 tapers over 45.
   // Keep a full hour away from close even when V4 is active.
-  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-(d.forecast?.modelVersion==='recount-seasonal-v4'?60:75);
+  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-((d.forecast?.closingTaperMinutes===45||d.forecast?.modelVersion==='recount-seasonal-v4')?60:75);
  }
  function quieterLater(d,now=Date.now()){
   if(d?.dataState==='closed')return {state:'closed'};
@@ -109,7 +109,7 @@
   }
   if(!candidates.length)return {state:'unavailable'};
   const sorted=candidates.sort((a,b)=>a.score-b.score||a.start-b.start);
-  const quieter=sorted.filter(w=>w.rawAverage<=d.count-3);
+  const quieter=sorted.filter(w=>w.rawAverage<=(d.forecast?.estimatedStart??d.count)-3);
   if(!quieter.length)return {state:'not_quieter'};
   const best=quieter[0],selected=quieter.filter(w=>w.score<=best.score+2).sort((a,b)=>a.start-b.start)[0];
   return {state:'recommended',start:selected.start,end:selected.end,average:selected.average};

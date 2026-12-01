@@ -67,8 +67,8 @@
     <div class="reading-update"><span id="updated">Waiting for a reading</span><button class="refresh" id="refresh" type="button">Refresh</button></div>
    </div>
     <dl class="count-context">
-     <div><dt>Last recount</dt><dd><strong id="recountNow">—</strong><small id="recountNote"></small></dd></div>
-     <div><dt>Predicted actual count</dt><dd><strong id="estimateNow">—</strong><small id="estimateNote"></small></dd></div>
+     <div><dt>Last staff count</dt><dd><strong id="recountNow">—</strong><small id="recountNote"></small></dd></div>
+     <div><dt>Estimated now</dt><dd><strong id="estimateNow">—</strong><small id="estimateNote"></small></dd></div>
     </dl>
   </article>
   <article class="panel outlook-panel" aria-labelledby="outlook-heading">
@@ -97,6 +97,7 @@
     <button class="refresh" id="historyNext" type="button" aria-label="Next day">→</button>
    </div>
   </div>
+  <div class="date-shortcuts" id="liveRangeControls" hidden><button class="refresh" id="chartNear" type="button" aria-pressed="true">Next 2 hours</button><button class="refresh" id="chartFull" type="button" aria-pressed="false">Full day</button></div>
   <div class="charthead">
    <div id="historySummary" class="history-summary" aria-live="polite">Today</div>
    <span id="forecastType"></span>
@@ -150,7 +151,7 @@
 <div class="tracker-section tracker-information">
  <details class="panel lower-detail" id="about">
   <summary>FAQ</summary>
-  <p>Knot Capacity is an independent project for The Knot Climbing Gym in Gainesville. The gym’s public counter rises with check-ins, and staff periodically correct it. A drop can suggest a recount. Forecasts use past readings and can change throughout the day.</p>
+  <p>Knot Capacity is an independent project for The Knot Climbing Gym in Gainesville. The gym’s public counter rises with check-ins, and staff periodically correct it. Downward corrections are staff headcounts. Upward corrections cannot be distinguished reliably from check-ins. Forecasts use past readings and can change throughout the day.</p>
   <p>Regular hours are 7 AM–11 PM on weekdays and 7 AM–10 PM on weekends, Eastern time. Check the <a href="https://climbtheknot.com/closures/">gym’s closure notices</a> before visiting.</p>
  </details>
  <details class="panel member-panel lower-detail" id="feedback"><summary>Send feedback</summary><p class="fine">Report crowds while at the gym, or send a suggestion. No account needed.</p><form id="feedbackForm"><fieldset class="feedback-switch choice-group"><legend class="sr-only">Feedback type</legend><label><input type="radio" name="feedbackKind" value="crowd" checked> Report crowds</label><label><input type="radio" name="feedbackKind" value="suggestion"> Suggestion</label></fieldset><div id="crowdFields"><fieldset class="crowd-options choice-group"><legend>How busy is it right now?</legend><label><input type="radio" name="crowdRating" value="quiet" required> Quiet</label><label><input type="radio" name="crowdRating" value="moderate"> Moderate</label><label><input type="radio" name="crowdRating" value="busy"> Busy</label><label><input type="radio" name="crowdRating" value="very_busy"> Very busy</label></fieldset><fieldset class="crowd-options choice-group"><legend>Does the gym’s count look right? <span class="fine">(optional)</span></legend><label><input type="radio" name="accuracyRating" value="accurate"> Yes</label><label><input type="radio" name="accuracyRating" value="lower"> Too high</label><label><input type="radio" name="accuracyRating" value="higher"> Too low</label></fieldset><label class="check-label"><input id="onSite" type="checkbox" required> I'm at the gym now.</label><details><summary> Add an approximate headcount</summary><label>People you can see<input id="observedCount" type="number" min="0" max="300" step="1" inputmode="numeric"></label></details></div><div id="messageWrap" hidden><label>Your suggestion<textarea id="message" maxlength="1500" rows="3" placeholder="What could we improve?"></textarea></label></div><details id="contactDetails"><summary>Request a reply (optional)</summary><label>Email or phone<input id="contact" maxlength="150" autocomplete="off"></label><label class="check-label"><input id="contactConsent" type="checkbox"> You may contact me about this feedback.</label></details><p class="fine">Feedback is private. Contact details are optional and used only to reply. Please do not identify other climbers.</p><button class="refresh" id="submitFeedback" type="submit">Send feedback</button><p id="feedbackStatus" role="status"></p></form></details>

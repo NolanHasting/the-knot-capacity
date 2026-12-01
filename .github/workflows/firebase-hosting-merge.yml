@@ -67,7 +67,7 @@ jobs:
             echo "Runtime account: \`theknotcapacity@appspot.gserviceaccount.com\`"
             echo "If deployment fails with iam.serviceAccounts.actAs, grant **Service Account User** to the deployer on the runtime account in Google Cloud IAM, then rerun this workflow."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Exclude holiday closures from saved analytics and training
-        run: node functions/rebuild-holiday-data.js
       - name: Deploy Hosting and Cloud Functions
         run: firebase deploy --project theknotcapacity --only functions,hosting --non-interactive
+      - name: Refresh derived occupancy data and the staff-trained model
+        run: node functions/rebuild-holiday-data.js

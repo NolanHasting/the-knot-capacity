@@ -93,7 +93,7 @@ for (let h = 7; h <= 23; h += mobile ? 4 : 2) {
    for(const event of (data.recounts||[])){
     if(!Number.isFinite(event.count)||!Number.isFinite(Date.parse(event.timestamp)))continue;
     const mx=x(localMinute(event.timestamp)),my=y(event.count);
-    const info='Inferred recount · '+tick(localMinute(event.timestamp))+' · '+event.count+' reported · down '+event.drop;
+    const info='Staff count · '+tick(localMinute(event.timestamp))+' · '+event.count+' reported · down '+event.drop;
     html+='<path d="M'+mx+' '+(my-6)+' l6 6 -6 6 -6 -6 Z" class="recount-mark" stroke="#111" stroke-width="1.5"><title>'+safe(info)+'</title></path>';
     html+='<circle class="chart-point" cx="'+mx+'" cy="'+my+'" r="'+(mobile?12:10)+'" fill="transparent" data-time="'+localMinute(event.timestamp)+'" data-kind="recount" data-info="'+safe(info)+'"/>';
    }
@@ -106,7 +106,11 @@ for (let h = 7; h <= 23; h += mobile ? 4 : 2) {
   }
   setGraph(html);
  }
+ window.knotChartRange='near';
  function showToday(){
+  el('liveRangeControls').hidden=latest?.dataState!=='live';
+  el('chartNear').setAttribute('aria-pressed',String(window.knotChartRange==='near'));
+  el('chartFull').setAttribute('aria-pressed',String(window.knotChartRange==='full'));
   if(summary.textContent!=='Today')summary.textContent='Today';
   if(latest){
    dayChart(latest);
@@ -127,6 +131,7 @@ for (let h = 7; h <= 23; h += mobile ? 4 : 2) {
   request?.abort();request=null;lastGraph=null;
   setGraph('',{reset:true});
   if(date===today){showToday();return;}
+  el('liveRangeControls').hidden=true;
   const controller=new AbortController();request=controller;
   summary.textContent='Loading…';note.textContent='';legend.textContent='';showSeries();
   setGraph('<text x="40" y="155" fill="#aaa">Loading…</text>');
@@ -146,7 +151,7 @@ for (let h = 7; h <= 23; h += mobile ? 4 : 2) {
     legend.textContent='Forecast';
     if(d.points.some(p=>Number.isFinite(p.count)))showSeries('forecast',...(d.points.some(p=>Number.isFinite(p.low)&&Number.isFinite(p.high))?['range']:[]));
    }
-   note.textContent=d.mode==='future'?(d.points.length?'The shaded area shows the forecast range.':'Forecast unavailable for this date.'):'Reported counts and inferred recounts.';
+   note.textContent=d.mode==='future'?(d.points.length?'The shaded area shows the forecast range.':'Forecast unavailable for this date.'):'Reported counts and staff headcounts.';
    graph(d);
   }catch(e){
    if(controller.signal.aborted)return;
@@ -160,6 +165,8 @@ for (let h = 7; h <= 23; h += mobile ? 4 : 2) {
   if(!today||input.value===today)input.value=day;
   today=day;input.min=addFrom(day,-120);input.max=addFrom(day,30);
  }
+ el('chartNear').onclick=()=>{window.knotChartRange='near';showToday();};
+ el('chartFull').onclick=()=>{window.knotChartRange='full';showToday();};
  input.addEventListener('change',load);
  window.addEventListener('knot:status',event=>{
   latest=event.detail;statusReceived=true;

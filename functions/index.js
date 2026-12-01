@@ -9,6 +9,7 @@ const H=require('./history');
 const R=require('./recounts');
 const A=require('./analytics');
 const S=require('./seasonal');
+const M=require('./occupancy-model');
 const {health,statusCacheSeconds,occupancyEstimate}=require('./health');
 const F=require('./feedback');
 const P=require('./product');
@@ -60,19 +61,28 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
   const rate=L.slope(oldRecent,now,count),direction=L.trend(rate,true);
   const priorPoint=oldRecent.length?oldRecent[oldRecent.length-1]:null;
   const correction=R.update(old.scheduleVersion===L.Schedule.VERSION?old.recountModel||{}:{},priorPoint,count,now);
+  if(correction.event&&correction.event.startTimestamp===old.sourceUpdated&&old.trainedEstimate?.sourceUpdated===old.sourceUpdated){
+   // Freeze the estimate before the correction arrives. Subsequent downward
+   // steps retain this origin while replacing the final staff headcount.
+   correction.event.estimateBefore={count:old.trainedEstimate.count,reported:old.count,
+    timestamp:old.sourceUpdated,modelVersion:old.trainedEstimate.modelVersion};
+  }
   const nextWeekly=L.addWeekly(weekly,p,count);
   const model=modelSnap.exists?modelSnap.data():null;
   // Staff recounts provide calibration labels; raw drop sizes are NOT departures.
-  // Keep current source count as the visible, continuous anchor of the chart.
-  const projection=model?.scheduleVersion===L.Schedule.VERSION&&model?.seasonal?.days>=3&&model.seasonal.recounts>=6?
+  // Keep reported history separate; occupancy forecasts start at estimated current occupancy.
+  const trained=model?.scheduleVersion===L.Schedule.VERSION&&model.version===M.VERSION;
+  const trainedEstimate=trained?M.estimate(count,correction.state.lastResetAt,model.departure,now):null;
+  const projection=trained?M.project(count,rate,model,now,correction.state.lastResetAt):
+   model?.scheduleVersion===L.Schedule.VERSION&&model?.seasonal?.days>=3&&model.seasonal.recounts>=6?
    S.project(count,rate,model.seasonal,now,model.calibration):
    L.forecast(count,rate,nextWeekly,now,null);
   const sample={timestamp:now.toISOString(),count};
   const status={scheduleVersion:L.Schedule.VERSION,...L.crowd(count,true),open:true,count,trend:direction.key,trendLabel:direction.label,trendArrow:direction.arrow,
    trendPer30:rate,forecast:projection,updated:now.toISOString(),sourceUpdated:now.toISOString(),
    lastLogged:now.toISOString(),lastMinuteId:minuteId,recent:[...oldRecent,sample].slice(-50),
-   recountModel:correction.state,estimatedNow:correction.estimatedNow,
-   estimateBasis:correction.estimateBasis,estimateAgeMinutes:correction.estimateAgeMinutes,
+   recountModel:correction.state,trainedEstimate,estimatedNow:trainedEstimate?.count??correction.estimatedNow,
+   estimateBasis:trainedEstimate?.basis??correction.estimateBasis,estimateAgeMinutes:trainedEstimate?.ageMinutes??correction.estimateAgeMinutes,
    isPossibleRecount:correction.isReset,lastRecountCandidateAt:correction.event?now.toISOString():old.lastRecountCandidateAt||null,error:null};
   const updatedPoints=[...(day.points||[]),sample];
   tx.set(dayRef,{date:p.day,points:updatedPoints,updated:now.toISOString()});
@@ -119,9 +129,9 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
   const activeVersion=response.forecast?.modelVersion||'v3-recount-provisional';
   response.forecastAccuracy=scored?.model===activeVersion?scored:null;
   response.recounts=R.groupDrops(response.todayHistory||[]);
-  // Only expose a same-day inferred recount, never treat it as a verified staff count.
+  // The venue counter has no check-outs; downward corrections are staff headcounts.
   const last=response.recounts.at(-1);
-  response.lastInferredRecount=last?{count:last.count,timestamp:last.timestamp,verified:false}:null;
+  response.lastInferredRecount=last?{count:last.count,timestamp:last.timestamp,verified:true}:null;
   response.occupancyEstimate=occupancyEstimate(status,last,runtime.state,now,response.typicalNow);
   // Preserve legacy fields for existing widgets; new UI uses the explicit estimate.
   if(runtime.state==='live'&&Number.isFinite(response.count))Object.assign(response,L.crowd(response.count,true));
@@ -237,9 +247,8 @@ exports.trainSeasonalForecast=onSchedule({schedule:'20 4 * * *',timeZone:L.TZ,
  const lower=new Date(Date.parse(today+'T12:00:00Z')-65*86400000).toISOString().slice(0,10);
  const dayDocs=await db.collection('days').orderBy(FieldPath.documentId()).startAt(lower).endBefore(today).limit(65).get();
  const records=dayDocs.docs.map(d=>({...d.data(),date:d.id})).filter(d=>Array.isArray(d.points)&&d.points.length);
- const seasonal=S.train(records,now);
- const calibration=S.backtest(records,now);
- await SEASONAL.set({scheduleVersion:L.Schedule.VERSION,seasonal,calibration,updatedAt:now.toISOString(),recordDays:records.length});
+ const model=M.train(records,now),{seasonal,calibration}=model;
+ await SEASONAL.set(model);
  logger.info('Seasonal model trained',{recordDays:records.length,recounts:seasonal.recounts,
   calibratedHorizons:Object.values(calibration.horizons).filter(x=>x.p80!==null).length});
 });

@@ -26,7 +26,7 @@ function groupDrops(points){
    }else{
     active={startTimestamp:previous.timestamp,timestamp:point.timestamp,
      previousCount:previous.count,count:point.count,drop:previous.count-point.count,
-     steps:1,classification:'staff_recount',verified:false};
+     steps:1,classification:'staff_recount',verified:true};
     events.push(active);
    }
   }else if(!valid||point.count>previous.count||(active&&time-Date.parse(active.timestamp)>MAX_PAUSE*60000)){
@@ -57,7 +57,7 @@ function update(state={},previous,reading,now){
   }:{
    startTimestamp:previous.timestamp,timestamp:iso,
    previousCount:previous.count,count:reading,drop,steps:1,
-   classification:'staff_recount',verified:false
+   classification:'staff_recount',verified:true
   };
   next.activeEpisode=event;
   isStrongReset=event.drop>=5;

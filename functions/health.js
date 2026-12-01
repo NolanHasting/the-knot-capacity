@@ -24,6 +24,10 @@ function occupancyEstimate(status,last,state,now,typicalNow){
  if(state==='closed')return estimate(0,'closed');
  const count=status.count;
  if(state==='live'&&Number.isFinite(count)){
+  const trained=status.trainedEstimate;
+  if(trained?.modelVersion==='staff-occupancy-v5'&&trained.sourceUpdated===status.sourceUpdated&&
+   Number.isFinite(trained.count)&&trained.count>=0&&
+   (trained.basis==='reported'||trained.recountAt===last?.timestamp))return trained;
   const model=status.recountModel||{};
   const minutes=(Date.parse(status.sourceUpdated)-Date.parse(last?.timestamp))/60000;
   if(last&&model.lastResetAt===last.timestamp&&minutes>=0&&model.rateSamples>=2&&

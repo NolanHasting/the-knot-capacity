@@ -135,7 +135,7 @@ const small=R.update({}, {timestamp:'2026-11-10T20:00:00Z',count:61},60,
 assert.equal(small.isReset,true);
 assert.equal(small.isStrongReset,false);
 assert.equal(small.event.classification,'staff_recount');
-assert.equal(small.event.verified,false);
+assert.equal(small.event.verified,true);
 const big=R.update({}, {timestamp:'2026-11-10T20:00:00Z',count:61},40,
  new Date('2026-11-10T20:01:00Z'));
 assert.equal(big.event.classification,'staff_recount');

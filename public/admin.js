@@ -29,7 +29,7 @@ async function start(){
   el('events').textContent=JSON.stringify({channels,events},null,2);
   el('reports').replaceChildren(...d.feedback.map(r=>node('p',[r.createdAt,r.kind,r.crowd,r.accuracy,r.observedCount,r.message].filter(x=>x!=null).join(' · '))));
   el('health').textContent=JSON.stringify(d.health,null,2);
-  table(el('scores'),'Forecast scores',['Date','Model','15m MAE','30m MAE','60m MAE'],d.scores.map(s=>[s.date,s.model,...[15,30,60].map(h=>s.horizons?.[h]?.sourceMAE)]));
+  table(el('scores'),'Forecast scores',['Date','Model','Current estimate error','15m staff error','30m staff error','60m staff error','120m staff error','60m coverage'],d.scores.map(s=>[s.date,s.model,s.currentEstimate?.mae,...[15,30,60,120].map(h=>s.horizons?.[h]?.staffMAE??s.horizons?.[h]?.candidateRecountMAE),s.horizons?.[60]?.staffBandCoverage!=null?s.horizons[60].staffBandCoverage+'%':'—']));
   el('adminData').hidden=false;status('Signed in.');
  }catch(e){if(auth.currentUser===user)status(e.message);}});
 }

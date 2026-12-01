@@ -8,9 +8,11 @@ const setDayChart=bindChartPoints($('dayChart'),$('daySelection'));
 const svg=(name,attr)=>`<${name} ${attr}/>`;
 function clearChart(text){setDayChart('<text x="45" y="125" fill="#bfbfbf" font-size="13">'+esc(text)+'</text>',{reset:true});}
 function dayChart(d){
- const history=(d.todayHistory||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
+ let history=(d.todayHistory||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  const forecast=d.dataState==='live'?d.forecast:null;
- const points=(forecast?.points||[]).filter(p=>Number.isFinite(p?.minutes)&&Number.isFinite(p.count));
+ let points=(forecast?.points||[]).filter(p=>Number.isFinite(p?.minutes)&&Number.isFinite(p.count));
+ const near=window.knotChartRange!=='full'&&d.dataState==='live'&&points.length>1;
+ if(near){const origin=Date.parse(d.sourceUpdated);history=history.filter(p=>Date.parse(p.timestamp)>=origin-30*60000);points=points.filter(p=>p.minutes<=120);}
  if(!history.length){clearChart('No counts yet today');$('dayNote').textContent='';$('forecastType').textContent='';return;}
  // The first recorded point determines the graph's left edge; all time spacing is real.
  const start=Date.parse(history[0].timestamp),nowTs=Date.parse(d.sourceUpdated||d.updated);
@@ -23,7 +25,7 @@ function dayChart(d){
  const mobile=window.matchMedia('(max-width: 600px)').matches;
  const width=mobile?360:600,height=mobile?234:250;
  $('dayChart').setAttribute('viewBox','0 0 '+width+' '+height);
- const yMax=Math.max(25,Math.ceil(Math.max(100,...all)/10)*10),left=mobile?38:44,right=mobile?352:588,top=19,bottom=mobile?192:206;
+ const yMax=Math.max(25,Math.ceil(Math.max(near?25:100,...all)/10)*10),left=mobile?38:44,right=mobile?352:588,top=19,bottom=mobile?192:206;
  const x=t=>left+(t-start)/span*(right-left),y=n=>bottom-n/yMax*(bottom-top);
  let marks='';for(let i=0;i<=4;i++){
   const v=Math.round(yMax*i/4),yy=y(v);
@@ -34,9 +36,9 @@ function dayChart(d){
  let shapes=`<path d="${historyLine}" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
  for(const event of (d.recounts||[])){
   const ts=Date.parse(event.timestamp);
-  if(!Number.isFinite(ts)||!Number.isFinite(event.count))continue;
+  if(!Number.isFinite(ts)||!Number.isFinite(event.count)||ts<start||ts>maxTs)continue;
   const cx=x(ts).toFixed(2),cy=y(event.count).toFixed(2);
-  const info='Inferred recount · '+time(event.timestamp)+' · '+event.count+' reported · down '+event.drop;
+  const info='Staff count · '+time(event.timestamp)+' · '+event.count+' reported · down '+event.drop;
   shapes+=`<path d="M${cx} ${(Number(cy)-6).toFixed(2)} l6 6 -6 6 -6 -6 Z" class="recount-mark" stroke="#111" stroke-width="1.5"><title>${esc(info)}</title></path>`;
  }
  if(projected.length>1){
@@ -77,8 +79,8 @@ function dayChart(d){
   markers.push('<circle class="chart-point" cx="'+x(p.ts).toFixed(2)+'" cy="'+y(p.count).toFixed(2)+'" r="'+(mobile?11:5.5)+'" fill="transparent" data-time="'+p.ts+'" data-kind="forecast" data-info="'+esc(label)+'"/>');
  }
  for(const event of (d.recounts||[])){
-  if(!Number.isFinite(Date.parse(event.timestamp))||!Number.isFinite(event.count))continue;
-  const label='Inferred recount · '+time(event.timestamp)+' · '+event.count+' reported · down '+event.drop;
+  if(!Number.isFinite(Date.parse(event.timestamp))||!Number.isFinite(event.count)||Date.parse(event.timestamp)<start||Date.parse(event.timestamp)>maxTs)continue;
+  const label='Staff count · '+time(event.timestamp)+' · '+event.count+' reported · down '+event.drop;
   markers.push('<circle class="chart-point" cx="'+x(Date.parse(event.timestamp)).toFixed(2)+'" cy="'+y(event.count).toFixed(2)+'" r="'+(mobile?12:9)+'" fill="transparent" data-time="'+Date.parse(event.timestamp)+'" data-kind="recount" data-info="'+esc(label)+'"/>');
  }
  if(showNow){
@@ -87,7 +89,7 @@ function dayChart(d){
  }
  setDayChart(marks+shapes+markers.join('')+ticks.join(''));
  $('forecastType').textContent=projected.length?'Reported + forecast':'Reported counts';
- $('dayNote').textContent=projected.length?'The forecast ends at scheduled closing.':'';
+ $('dayNote').textContent=projected.length?(forecast?.modelVersion==='staff-occupancy-v5'?'Forecast starts at estimated occupancy. Select a point for its range.':'The forecast ends at scheduled closing.'):'';
 }
 const HEAT_COLORS=[
  '#123f32','#196047','#257b4d','#40945b',
@@ -169,7 +171,7 @@ function renderQuieterLater(d){
  const result=window.KnotExperience?.quieterLater(d);
  const clock=m=>{const h=Math.floor(m/60);return (h%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+' '+(h<12?'AM':'PM');};
  const closed=result?.state==='closed',recommended=result?.state==='recommended',now=result?.state==='not_quieter';
- $('bestQuick').textContent=recommended?clock(result.start):now?'Now':closed?'Closed':result?.state==='no_window'?'No later slot':'Unavailable';
+ $('bestQuick').textContent=recommended?clock(result.start):now?'Not expected':closed?'Closed':result?.state==='no_window'?'No later slot':'Unavailable';
  $('bestQuickNote').textContent=recommended?result.average+' people on average':now?'No quieter hour forecast':closed?'Check tomorrow’s forecast':result?.state==='no_window'?'Not enough time before closing':'Waiting for a fresh forecast';
 }
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');

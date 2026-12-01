@@ -6,8 +6,9 @@ const MAX=100;
 const HOURS={0:[7,22],1:[7,23],2:[7,23],3:[7,23],4:[7,23],5:[7,23],6:[7,22]};
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const partsFormatter=new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',weekday:'short'});
 function parts(date){
- const chunks=new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',weekday:'short'}).formatToParts(date);
+ const chunks=partsFormatter.formatToParts(date);
  const o=Object.fromEntries(chunks.map(c=>[c.type,c.value]));
  return {day:`${o.year}-${o.month}-${o.day}`,dow:DAYS.indexOf(o.weekday),hour:+o.hour,minute:+o.minute};
 }

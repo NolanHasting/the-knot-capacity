@@ -10,6 +10,7 @@
  const estimateNotes={
   reported:'Using the gym’s count',
   recount_adjusted:'Accounts for departures',
+  staff_trained:'Accounts for departures',
   historical:'Based on past counts for this hour',
   last_reported:'Using the gym’s last available count',
   closed:'Outside scheduled hours'
