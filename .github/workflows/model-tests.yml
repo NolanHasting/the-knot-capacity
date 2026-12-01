@@ -35,3 +35,10 @@ jobs:
           node --check public/chart-controls.js
           node --check public/app.js
           node --check public/history.js
+      - name: Configure Java for Firebase emulators
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Firebase integration tests
+        run: npx --yes firebase-tools emulators:exec --project demo-knot-launch --only auth,firestore,functions,hosting 'npm run test:emulator --prefix functions'
