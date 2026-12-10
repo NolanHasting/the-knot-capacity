@@ -64,3 +64,13 @@ const synthetic={version:'recount-seasonal-v4',profiles:{1:[
 ]}};
 assert.equal(S.profile(synthetic,{dow:1,hour:10,minute:0}),null);
 console.log('Source freshness and model-version regression tests passed.');
+
+const residuals=Array.from({length:12},(_,i)=>({
+ date:'2026-12-'+String(i+1).padStart(2,'0'),model:'v4',
+ residuals:{15:Array(10).fill(i<5?-8:-20)}
+}));
+const shadow=A.validateRecountRanges(residuals,'v4')[15];
+assert.equal(shadow.lowOffset,-8);
+assert.equal(shadow.coverage,0);
+assert.equal(shadow.trainingSamples,50);
+assert.equal(shadow.holdoutSamples,70);

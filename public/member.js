@@ -6,9 +6,9 @@
  const range=w=>clock(w.start)+' – '+clock(w.end);
  const day=w=>new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}).format(new Date(w.date+'T12:00:00Z'));
  const node=(tag,s)=>{const n=document.createElement(tag);n.textContent=s;return n;};
- let latest=null,lastResults=null,lastEstimate=null;
+ let latest=null,selectedDate=null,lastResults=null,lastEstimate=null;
  const estimateNotes={
-  reported:'Using the gym’s count',
+  reported:'Using the reported count above',
   recount_adjusted:'Accounts for departures',
   historical:'Based on past counts for this hour',
   last_reported:'Using the gym’s last available count',
@@ -16,44 +16,49 @@
  };
  const prefs=()=>({threshold:Number(el("climbLimit").value),duration:Number(el("climbDuration").value),period:el("climbPeriod").value});
  function windows(d){
-  const settings=prefs(),now=Date.now(),today=M.thresholdWindows(d,now,settings);
-  const picks=M.pickWindows(today,settings.threshold,3);
+  const settings=prefs();
+  const candidates=selectedDate?M.selectedDateWindows(selectedDate,settings):M.thresholdWindows(d,Date.now(),settings);
+  const rows=M.pickWindows(candidates,settings.threshold,3);
   const limit=settings.threshold+' people or fewer';
   if(el('climbLimitValue').textContent!==limit)el('climbLimitValue').textContent=limit;
   el('climbLimit').setAttribute('aria-valuetext',limit);
-  let heading='Typical session',rows=picks;
-  if(picks.length){
-   heading=(picks.some(w=>w.peak<=settings.threshold)?'Recommended today':'Closest option today')+' · '+settings.duration+' min';
-  }else{
-   const weekly=M.historyWindows(d?.heatmap,now,7,settings);
-   const best=weekly.find(w=>w.peak<=settings.threshold)||weekly[0];
-   rows=best?[best]:[];
-  }
-  const results=JSON.stringify({heading,rows,threshold:settings.threshold});
+  const when=selectedDate?'for '+day(selectedDate):'today';
+  const heading=rows.length?
+   (rows.some(w=>w.peak<=settings.threshold)?'Suggested '+when:'Closest option '+when)+' · '+settings.duration+' min':
+   'Sessions '+when;
+  const empty=selectedDate?.loading?'Loading the selected date…':selectedDate?.closed?'The gym is closed on this date.':
+   selectedDate?.mode==='historical'?'Past dates show reported counts. Choose today or a future date to plan a visit.':
+   'No forecast session fits these settings.';
+  const results=JSON.stringify({heading,rows,threshold:settings.threshold,empty});
   if(results===lastResults)return;
   lastResults=results;
   el('weeklyPreference').textContent=heading;
   const list=el('besttimes'),fragment=document.createDocumentFragment();
   const add=(w,title)=>{
-   const historical=w.source==='history',match=!historical&&w.peak<=settings.threshold;
+   const match=w.peak<=settings.threshold;
    const item=node('div','');item.className='threshold-row '+(match?'match':'');
-   const desc=node('div','');desc.append(node('strong',title));if(historical)desc.append(node('small',range(w)));
+   const desc=node('div','');desc.append(node('strong',title));
    const bar=node('div','');bar.className='threshold-track';const fill=node('i','');fill.style.width=Math.min(100,w.average)+'%';bar.append(fill);
    const value=node('div','');value.className='window-count';value.append(node('strong',w.average+' avg'));
-   if(!historical)value.append(node('small','Peak '+w.peak),node('small',match?'Fits your limit':'Above your limit'));
+   value.append(node('small','Peak forecast '+w.peak),node('small',!match?'Above your limit':
+    !Number.isFinite(w.high)?'Within your limit on the forecast':w.high>settings.threshold?'Range crosses your limit':'Range within your limit'));
    item.append(desc,bar,value);fragment.append(item);
   };
-  for(const w of rows)add(w,w.source==='history'?day(w):range(w));
-  if(!rows.length)fragment.append(node('p','No sessions to show for these settings.'));
+  for(const w of rows)add(w,range(w));
+  if(!rows.length)fragment.append(node('p',empty));
   list.replaceChildren(fragment);
  }
+ window.updatePlanningDate=d=>{
+  selectedDate=d;
+  windows(latest);
+ };
  window.updateMemberExperience=d=>{
   latest=d;
   const ctx=M.liveContext(d),r=ctx.recount,e=ctx.estimate;
   el('recountNow').textContent=r?r.count:'—';
   el('recountNote').textContent=r?time.format(new Date(r.timestamp))+' ET':'';
   if(e)lastEstimate=e;
-  el('estimateNow').textContent=lastEstimate?(lastEstimate.basis==='closed'?'0':'~'+lastEstimate.count):'—';
+  el('estimateNow').textContent=lastEstimate?(lastEstimate.basis==='closed'?'0':['reported','last_reported'].includes(lastEstimate.basis)?'—':'~'+lastEstimate.count):'—';
   el('estimateNote').textContent=e?(estimateNotes[e.basis]||'Estimated occupancy'):
    (lastEstimate?'Showing the previous estimate':'Waiting for a count');
   el('comparison').textContent=ctx.live&&Number.isFinite(d.typicalNow)?(d.count===d.typicalNow?'Typical for this hour':Math.abs(d.count-d.typicalNow)+' '+(d.count>d.typicalNow?'above':'below')+' average'):'';

@@ -93,18 +93,41 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
  });
 });
 
-// The only public API. Firestore itself is not client-readable.
-// Firebase Hosting rewrites /api/status to this function on the same domain.
+// Public occupancy views. Firestore itself is not client-readable.
+// Keep /api/status compatible with installed widgets.
 exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
  maxInstances:3,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
  res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff');
  if(req.method!=='GET'){res.status(405).json({ok:false,error:'GET only'});return;}
  try{
   const now=new Date(),p=L.parts(now);
-  const [s,d,w,a]=await Promise.all([STATUS.get(),db.collection('days').doc(p.day).get(),WEEKLY.get(),db.collection('system').doc('forecastAccuracy').get()]);
+  const view=req.path.split('/').at(-1);
+  if(view==='weekly'){
+   const data=(await WEEKLY.get()).data();
+   res.set('Cache-Control','public, max-age=60, s-maxage=300');
+   res.json({ok:true,heatmap:L.heatmap(data?.scheduleVersion===L.Schedule.VERSION?data:{})});
+   return;
+  }
+  if(view==='chart'){
+   const points=(await db.collection('days').doc(p.day).get()).data()?.points||[];
+   const chart=H.historical({points},p.day);
+   res.set('Cache-Control','public, max-age=0, s-maxage=15');
+   res.json({ok:true,date:p.day,todayHistory:chart.points,recounts:chart.recounts,revision:chart.points.at(-1)?.timestamp||null});
+   return;
+  }
+  const lightweight=view==='live';
+  const [s,d,w,a]=await Promise.all([STATUS.get(),
+   lightweight?null:db.collection('days').doc(p.day).get(),WEEKLY.get(),
+   lightweight?null:db.collection('system').doc('forecastAccuracy').get()]);
   if(!s.exists){res.status(503).set('Cache-Control','no-store').json({ok:false,error:'No reading exists yet. Check that collectOccupancy is deployed, enabled, and running in Firebase Scheduler.'});return;}
   const status=s.data(),weekly=w.data()?.scheduleVersion===L.Schedule.VERSION?w.data():{};
-  const response=L.summarize(status,d.exists?d.data():{},weekly,now);
+  const response=lightweight?{
+   ok:true,open:status.open,count:status.count,label:status.label,level:status.level,color:status.color,
+   forecast:status.forecast,trend:status.trend,trendPer30:status.trendPer30,
+   sourceUpdated:status.sourceUpdated,lastLogged:status.lastLogged,
+   max:L.MAX,percent:status.count==null?null:Math.round(status.count/L.MAX*100),typicalNow:L.typical(weekly,p).average,
+   reportedChange30:L.reportedChange30(status.recent,now)
+  }:L.summarize(status,d?.exists?d.data():{},weekly,now);
   // Schedule and collection health are independent. A failed opening/closing
   // collector must never make yesterday's CLOSED/OPEN state look current.
   const runtime=health(status,now);
@@ -115,12 +138,20 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
    response.count=null;response.level='closed';response.label='CLOSED';
    response.forecast=null;response.trend='closed';
   }
-  const scored=a.exists?a.data():null;
-  const activeVersion=response.forecast?.modelVersion||'v3-recount-provisional';
-  response.forecastAccuracy=scored?.model===activeVersion?scored:null;
-  response.recounts=R.groupDrops(response.todayHistory||[]);
-  // Only expose a same-day inferred recount, never treat it as a verified staff count.
-  const last=response.recounts.at(-1);
+  let last;
+  if(lightweight){
+   const model=status.recountModel;
+   const stamp=Date.parse(model?.lastResetAt);
+   if(Number.isFinite(stamp)&&Number.isFinite(model.lastResetCount)&&L.parts(new Date(stamp)).day===p.day){
+    last={count:model.lastResetCount,timestamp:model.lastResetAt};
+   }
+  }else{
+   const scored=a?.exists?a.data():null;
+   const activeVersion=response.forecast?.modelVersion||'v3-recount-provisional';
+   response.forecastAccuracy=scored?.model===activeVersion?scored:null;
+   response.recounts=R.groupDrops(response.todayHistory||[]);
+   last=response.recounts.at(-1);
+  }
   response.lastInferredRecount=last?{count:last.count,timestamp:last.timestamp,verified:false}:null;
   response.occupancyEstimate=occupancyEstimate(status,last,runtime.state,now,response.typicalNow);
   // Preserve legacy fields for existing widgets; new UI uses the explicit estimate.
@@ -139,7 +170,7 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
    const direction=L.trend(Number.isFinite(status.trendPer30)?status.trendPer30:null,true);
    response.trend=direction.key;response.trendLabel=direction.label;response.trendArrow=direction.arrow;
   }
-  response.bestTimes=L.best(weekly,now,response.dataState==='live'?status.forecast:null,status.sourceUpdated);
+  if(!lightweight)response.bestTimes=L.best(weekly,now,response.dataState==='live'?status.forecast:null,status.sourceUpdated);
   if(response.dataState!=='live'){response.forecast=null;response.trendPer30=null;response.trendLabel='DATA NOT LIVE';response.trendArrow=null;}
   if(response.dataState==='delayed')response.warning='Source reading delayed; last known count only.';
   if(runtime.scheduledOpen&&!status.open)response.warning='Collector has not reported an open-hours reading. Displaying stale data status.';
@@ -166,11 +197,13 @@ exports.getHistory=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
  if(days< -120||days>30){res.status(400).json({ok:false,error:'Choose a date within the past 120 days or next 30 days.'});return;}
  try{
   let response;
-  if(!L.hoursFor({day:date,dow:L.parts(new Date(date+'T12:00:00Z')).dow})[1]){
+  const schedule=L.Schedule.schedule(L.parts(new Date(date+'T17:00:00Z')));
+  if(!schedule.hours[1]){
    response={mode:days<=0?'historical':'future',date,points:[],quarterHours:[],closed:true,summary:{readings:0,average:null,min:null,max:null},note:'Gym closed · '+L.Schedule.schedule({day:date}).reason};
   }else if(days<=0){
    const doc=await db.collection('days').doc(date).get();
    response=H.historical(doc.exists?doc.data():{points:[]},date);
+   if(days<0)res.set('Cache-Control','public, max-age=60, s-maxage=300');
   }else{
    const model=await SEASONAL.get();
    const trained=model.exists?model.data():null;
@@ -190,7 +223,7 @@ exports.getHistory=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
     response=H.fillForecastGaps(response,fallback);
    }
   }
-  res.json({ok:true,...response});
+  res.json({ok:true,...response,schedule});
  }catch(err){
   logger.error('getHistory failed',err);
   res.status(503).json({ok:false,error:'Unable to read historical observations right now.'});
@@ -204,10 +237,12 @@ exports.scoreOccupancyForecasts=onSchedule({schedule:'15 2 * * *',timeZone:L.TZ,
  const yesterday=new Date(today+'T12:00:00Z');
  yesterday.setUTCDate(yesterday.getUTCDate()-1);
  const date=yesterday.toISOString().slice(0,10);
- const [raw,snaps,events]=await Promise.all([
+ const [raw,snaps,events,priorResiduals,staff]=await Promise.all([
   db.collection('days').doc(date).get(),
   db.collection('forecastSnapshots').where('date','==',date).get(),
-  db.collection('recountEvents').orderBy(FieldPath.documentId()).startAt(date+'_').endAt(date+'_\uf8ff').get()
+  db.collection('recountEvents').orderBy(FieldPath.documentId()).startAt(date+'_').endAt(date+'_\uf8ff').get(),
+  db.collection('forecastResiduals').orderBy(FieldPath.documentId(),'desc').startAfter(date).limit(29).get(),
+  db.collection('staffHeadcounts').doc(date).get()
  ]);
  // The event range above is UTC-based. A dated document prefix is more robust
  // around DST and local-day boundaries; filter by local date as a safeguard.
@@ -215,13 +250,18 @@ exports.scoreOccupancyForecasts=onSchedule({schedule:'15 2 * * *',timeZone:L.TZ,
  const recounts=events.docs.map(x=>x.data()).filter(x=>L.parts(new Date(x.timestamp)).day===date);
  const points=raw.exists?raw.data().points||[]:[];
  const versions=[...new Set(snapshots.map(s=>s.modelVersion||'v3-recount-provisional'))];
- const scores=Object.fromEntries(versions.map(v=>[v,A.scoreDay(points,snapshots,recounts,v)]));
+ const scores=Object.fromEntries(versions.map(v=>[v,A.scoreDay(points,snapshots,recounts,v,staff.data()?.points||[])]));
  const active=versions.at(-1)||'v3-recount-provisional';
  const scored=scores[active]||A.scoreDay(points,[],recounts,active);
+ const {residuals,...metrics}=scored;
+ const row={date,model:active,residuals};
+ const shadowRanges=A.validateRecountRanges([...priorResiduals.docs.map(doc=>doc.data()),row],active);
+ const byModel=Object.fromEntries(Object.entries(scores).map(([version,{residuals:ignored,...score}])=>[version,score]));
  const updated=new Date().toISOString();
  const batch=db.batch();
- batch.set(db.collection('forecastScores').doc(date),{...scored,byModel:scores,date,updated});
- batch.set(db.collection('system').doc('forecastAccuracy'),{...scored,date,updated});
+ batch.set(db.collection('forecastScores').doc(date),{...metrics,shadowRanges,byModel,date,updated});
+ batch.set(db.collection('forecastResiduals').doc(date),row);
+ batch.set(db.collection('system').doc('forecastAccuracy'),{...metrics,date,updated});
  await batch.commit();
  logger.info('Scored daily forecasts',{date,snapshots:snapshots.length,observations:points.length});
 });
@@ -303,11 +343,36 @@ exports.recordProductEvent=onRequest({region:REGION,memory:'256MiB',timeoutSecon
 });
 exports.getAdminDashboard=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,maxInstances:2,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
  res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff');
- if(req.method!=='GET')return res.status(405).json({ok:false});
+ if(!['GET','POST'].includes(req.method))return res.status(405).json({ok:false});
  const token=(req.get('Authorization')||'').match(/^Bearer (.+)$/)?.[1];
  if(!token)return res.status(401).json({ok:false,error:'Sign in first.'});
  try{const decoded=await getAuth().verifyIdToken(token,true);if(decoded.admin!==true)return res.status(403).json({ok:false,error:'Administrator access required.'});}
  catch{return res.status(401).json({ok:false,error:'Invalid or expired session.'});}
+ if(req.method==='POST'){
+  if(req.get('origin')!==TRACKER_ORIGIN)return res.status(403).json({ok:false});
+  const {count,timestamp}=req.body||{};
+  const now=new Date(),stamp=timestamp===undefined?now:new Date(typeof timestamp==='string'?timestamp:'');
+  const today=L.parts(now).day;
+  if(!req.is('application/json')||(req.rawBody?.length||0)>1024||!Number.isInteger(count)||count<0||count>1000||
+   !Number.isFinite(+stamp)||stamp>now||L.parts(stamp).day!==today||!L.allowed(stamp.toISOString())){
+   return res.status(400).json({ok:false,error:'Enter a whole headcount from today’s open hours.'});
+  }
+  const ref=db.collection('staffHeadcounts').doc(today),iso=stamp.toISOString();
+  try{
+   await db.runTransaction(async tx=>{
+    const doc=await tx.get(ref);
+    const points=doc.data()?.points||[];
+    const retained=points.filter(p=>p.timestamp!==iso);
+    if(retained.length>=120)throw Error('Daily headcount limit');
+    tx.set(ref,{points:[...retained,{timestamp:iso,count,source:'staff'}]});
+   });
+   return res.status(201).json({ok:true,timestamp:iso});
+  }catch(error){
+   if(error.message==='Daily headcount limit')return res.status(429).json({ok:false,error:'Daily headcount limit reached.'});
+   logger.error('Staff headcount write failed',error);
+   return res.status(503).json({ok:false,error:'Could not save the headcount.'});
+  }
+ }
  try{
   const today=L.parts(new Date()).day;
   const recent=(collection,days)=>{
@@ -322,6 +387,7 @@ exports.getAdminDashboard=onRequest({region:REGION,memory:'256MiB',timeoutSecond
   ]);
   const newestFirst=snapshot=>snapshot.docs.slice().reverse().map(doc=>({...doc.data(),date:doc.id}));
   return res.json({ok:true,daily:newestFirst(daily),feedback:feedback.docs.map(d=>P.feedbackView(d.data())),
-   scores:newestFirst(scores),health:health(current.data()||{})});
+   scores:newestFirst(scores),health:{...health(current.data()||{}),lastLogged:current.data()?.lastLogged||null,
+    lastSourceErrorAt:current.data()?.sourceErrorAt||null,lastScoredDay:scores.docs.at(-1)?.id||null}});
  }catch(e){logger.error('Admin dashboard read failed');return res.status(503).json({ok:false,error:'Unable to load dashboard.'});}
 });

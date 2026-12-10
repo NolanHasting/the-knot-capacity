@@ -57,7 +57,7 @@ assert.deepEqual(M.thresholdWindows(sparse,now,{duration:60}),[]);
 // Inspect the actual forecast peaks and integrate the line over the session.
 const misaligned=withPoints(now-3*60000,[[0,20],[10,80],[15,20],[30,20],[45,20],[60,20],[75,20]]);
 const [first]=M.thresholdWindows(misaligned,now,{duration:60});
-assert.deepEqual(first,{start:600,end:660,average:27,peak:80,source:'forecast'});
+assert.deepEqual(first,{start:600,end:660,average:27,peak:80,high:null,source:'forecast'});
 assert.equal(M.pickWindows([first],75)[0].peak,80);
 const taperAt=Date.parse('2026-11-17T02:00:00Z'); // Monday, 9 PM Eastern
 const taper=withPoints(taperAt,Array.from({length:9},(_,i)=>[i*15,i<4?50:Math.max(0,50-(i-4)*13)]),'v3-recount-provisional');
@@ -69,3 +69,8 @@ assert.equal(matches.length,3);
 assert.ok(matches.every((w,i)=>!i||matches[i-1].end<=w.start));
 assert.ok(matches.every(w=>w.peak===20&&w.end<=1320));
 console.log('Experience tests passed');
+
+const holidayPoints=Array.from({length:29},(_,i)=>({minute:600+i*15,count:22,high:38,assumedClose:i===28}));
+const planned=M.selectedDateWindows({date:'2026-12-17',mode:'future',points:holidayPoints},{duration:90});
+assert.ok(planned.length&&planned.every(w=>w.start>=600&&w.end<=960&&w.high===38));
+assert.deepEqual(M.selectedDateWindows({date:'2026-12-17',mode:'historical',points:holidayPoints}),[]);

@@ -21,6 +21,26 @@ async function start(){
  const auth=getAuth(initializeApp(firebaseConfig));await setPersistence(auth,inMemoryPersistence);
  el('login').onsubmit=async e=>{e.preventDefault();try{await signInWithEmailAndPassword(auth,el('email').value,el('password').value);}catch{status('Sign-in failed.');}finally{el('password').value='';}};
  el('logout').onclick=()=>signOut(auth);
+ el('staffCountForm').onsubmit=async e=>{
+  e.preventDefault();
+  const user=auth.currentUser;
+  if(!user)return;
+  const button=e.submitter,count=el('staffCount').valueAsNumber;
+  const time=el('staffCountTime').value;
+  const feedback=el('staffCountStatus');
+  button.disabled=true;
+  try{
+   const token=await user.getIdToken();
+   const body={count,...(time?{timestamp:new Date(time).toISOString()}:{})};
+   const response=await fetch('/api/admin',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const data=await response.json();
+   if(!response.ok)throw Error(data.error||'Unable to record the headcount.');
+   e.target.reset();
+   feedback.textContent='Headcount recorded at '+new Date(data.timestamp).toLocaleTimeString([],{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'})+' ET.';
+  }catch(error){feedback.textContent=error.message;}
+  finally{button.disabled=false;}
+ };
+
  onAuthStateChanged(auth,async user=>{el('adminData').hidden=true;el('login').hidden=!!user;el('logout').hidden=!user; if(!user){status('Sign in to continue.');return;}try{
   const token=await user.getIdToken(),r=await fetch('/api/admin',{headers:{Authorization:'Bearer '+token},cache:'no-store'}),d=await r.json();if(auth.currentUser!==user)return;if(!r.ok||!d.ok)throw Error(d.error||'Access denied');
   const totals={},events={},channels={};for(const row of d.daily){for(const k of ['visitors','newVisitors','returningVisitors','sessions'])totals[k]=(totals[k]||0)+(row[k]||0);for(const [k,v] of Object.entries(row.events||{}))events[k]=(events[k]||0)+v;for(const [k,v] of Object.entries(row.channels||{}))channels[k]=(channels[k]||0)+v;}
@@ -29,7 +49,12 @@ async function start(){
   el('events').textContent=JSON.stringify({channels,events},null,2);
   el('reports').replaceChildren(...d.feedback.map(r=>node('p',[r.createdAt,r.kind,r.crowd,r.accuracy,r.observedCount,r.message].filter(x=>x!=null).join(' · '))));
   el('health').textContent=JSON.stringify(d.health,null,2);
-  table(el('scores'),'Forecast scores',['Date','Model','15m MAE','30m MAE','60m MAE'],d.scores.map(s=>[s.date,s.model,...[15,30,60].map(h=>s.horizons?.[h]?.sourceMAE)]));
+  table(el('scores'),'Forecast scores',['Date','Horizon','Feed MAE','Inferred MAE','Bias','Inferred coverage','Staff MAE','Staff coverage','Candidate coverage'],
+   d.scores.flatMap(s=>[15,30,60,120].filter(h=>s.horizons?.[h]).map(h=>{
+    const metrics=s.horizons[h],coverage=s.shadowRanges?.[h]?.coverage;
+    return [s.date,h+' min',metrics.sourceMAE,metrics.candidateRecountMAE,metrics.candidateRecountBias,
+     metrics.candidateRecountCoverage==null?'—':metrics.candidateRecountCoverage+'%',metrics.staffMAE,metrics.staffCoverage==null?'—':metrics.staffCoverage+'%',coverage==null?'—':coverage+'%'];
+   })));
   el('adminData').hidden=false;status('Signed in.');
  }catch(e){if(auth.currentUser===user)status(e.message);}});
 }

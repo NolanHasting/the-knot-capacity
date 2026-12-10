@@ -323,3 +323,16 @@
   .tracker .capacity-meter .fill { background: Highlight !important; forced-color-adjust: none; }
   .recount-mark { fill: LinkText; }
 }
+
+#dayScrubberLabel:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem .75rem;
+}
+
+#dayScrubber {
+  flex: 1 1 10rem;
+  min-width: 0;
+  min-height: 32px;
+}
