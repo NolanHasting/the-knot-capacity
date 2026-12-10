@@ -41,6 +41,14 @@ async function token(account,password){
  const status=await call('status');
  assert.equal(status.status,200);assert.equal((await status.json()).count,L.openNow(L.parts(now))?reading:null);
  assert(status.headers.get('cache-control'));
+ const live=await (await call('live')).json();
+ assert.equal(live.count,L.openNow(L.parts(now))?reading:null);
+ assert(!('todayHistory' in live)&&!('heatmap' in live)&&!('forecastAccuracy' in live));
+ const chart=await (await call('chart')).json();
+ assert.equal(chart.date,day);
+ assert.equal(chart.todayHistory.length,L.openNow(L.parts(now))?1:0);
+ assert.equal((await (await call('weekly')).json()).heatmap.length,112);
+
  const report={kind:'suggestion',clientId:randomUUID(),message:'Local launch test '+randomUUID(),contact:randomUUID()+'@example.invalid',contactConsent:true};
  assert.equal((await post('feedback',report,preview)).status,403);
  assert.equal((await post('feedback',report)).status,201);
@@ -60,6 +68,11 @@ async function token(account,password){
  const [adminToken,viewerToken]=await Promise.all([token(admin,password),token(viewer,password)]);
  const withToken=token=>({headers:{Authorization:'Bearer '+token}});
  assert.equal((await call('admin',withToken(viewerToken))).status,403);
+ const staffWrite=token=>call('admin',{method:'POST',headers:{...withToken(token).headers,...json,Origin:origin},body:JSON.stringify({count:reading,timestamp:stamp})});
+ assert.equal((await staffWrite(viewerToken)).status,403);
+ assert.equal((await staffWrite(adminToken)).status,L.allowed(stamp)?201:400);
+ if(L.allowed(stamp))assert.equal((await db.doc('staffHeadcounts/'+day).get()).data().points[0].source,'staff');
+
  const result=await call('admin',withToken(adminToken));
  const dash=await result.json();
  assert.equal(result.status,200,JSON.stringify(dash));

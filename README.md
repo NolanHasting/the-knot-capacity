@@ -22,7 +22,7 @@ flowchart TD
 | --- | --- |
 | Collection | A scheduled Node.js 22 function polls the [capacity feed](https://climbtheknot.com/api/capacity.json). Each successful poll updates the latest status, the day’s readings, and the weekly aggregates in one [Firestore transaction](functions/index.js). A minute ID guards against duplicate writes on retry. |
 | Storage | `system/current` holds the latest reading and forecast, `days/YYYY-MM-DD` holds minute readings, and `system/weekly` holds weekday aggregates. Inferred recounts and saved forecasts have their own records for evaluation. |
-| API | [Firebase Hosting](firebase.json) routes `GET /api/status` and `GET /api/history?date=YYYY-MM-DD` to Cloud Functions. The browser and widget use the status API. The dashboard uses the history API when you change dates. |
+| API | [Firebase Hosting](firebase.json) routes `GET /api/status` and `GET /api/history?date=YYYY-MM-DD` to Cloud Functions. Widgets keep using the status API. The site polls `/api/live`, loads `/api/chart` when today’s timeline is in view and refreshes `/api/weekly` independently. The planner uses the same date response as the chart. |
 | Frontend | [HTML, CSS, and JavaScript](public/) render the dashboard and charts. The browser saves planner preferences locally. The [Scriptable widget](public/knot-widget.js) shows the latest available reported count. |
 
 ## Occupancy model
@@ -41,9 +41,9 @@ The chart starts at the reported count so the forecast continues from the last o
 
 ### Checking forecast accuracy
 
-Every 15 minutes, the backend can save forecasts for 15, 30, and 60 minutes ahead. The following morning it scores them by model version against later feed readings and compares their errors with a baseline that holds the starting count steady. It also reports errors against nearby inferred recounts. [Daily scoring](functions/analytics.js)
+Every 15 minutes, the backend can save forecasts for 15, 30, 60, and 120 minutes ahead. The following morning it scores them by model version against later feed readings and compares their errors with a baseline that holds the starting count steady. It compares inferred recounts and administrator-recorded staff headcounts separately. A candidate asymmetric range uses residuals from frozen live forecasts and is evaluated on the latest seven held-out days. The candidate appears in the private dashboard for review. [Daily scoring](functions/analytics.js)
 
-A separate backtest trains on earlier days, starts at an inferred recount, and checks the forecast against a later recount. At each horizon, 25 comparisons across at least four days are needed to use the 80th percentile of past errors for the shaded range. With less evidence the range is provisional. Both checks rely on the public feed. An independent headcount would be needed to verify the true occupancy. [Backtest and range calibration](functions/seasonal.js)
+A separate backtest trains on earlier days, starts at an inferred recount, and checks the forecast against a later recount. At each horizon, 25 comparisons across at least four days are needed to use the 80th percentile of past errors for the shaded range. The displayed range is provisional for live forecasts. Staff can provide an independent label through the private dashboard by entering a headcount from today’s open hours. [Backtest and range calibration](functions/seasonal.js)
 
 ## Local development
 
@@ -66,7 +66,7 @@ Climb the Knot is an independent project. The gym publishes the underlying count
 
 The date-specific calendar in `functions/schedule.js` covers November 2026 through January 2027 in America/New_York. Its identical browser copy, `public/schedule.js`, drives the red closure notice and planning windows. Normal hours resume January 11, 2027. Only closed periods are excluded; observations during the shortened opening hours remain eligible.
 
-Collection, historical averages, recount training, calibration, forecasts and recommendations use this calendar. Deployment runs an idempotent rebuild of saved weekly aggregates, daily summaries and the seasonal model from eligible raw observations. Raw history is preserved. Update both calendar copies together; the holiday regression tests enforce that they match.
+Collection, historical averages, recount training, calibration, forecasts and recommendations use this calendar. For a future hours change, update both calendar copies together and keep the aggregate version. The holiday tests enforce parity. For a retroactive correction, use the deployment workflow’s explicit historical rebuild option. The rebuild preserves raw observations.
 
 ### Usage measurement
 

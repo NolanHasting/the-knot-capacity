@@ -113,5 +113,5 @@
  });
  window.addEventListener('hashchange',()=>selectSection(location.hash||'#now'));
  selectSection(location.hash||'#now');
- el('historyDate').addEventListener('change',()=>window.knotEvent('history_date_selected'));el('heatmap').addEventListener('click',()=>window.knotEvent('heatmap_interaction'));
+ el('heatmap').addEventListener('click',()=>window.knotEvent('heatmap_interaction'));
 })();

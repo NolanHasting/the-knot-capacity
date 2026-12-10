@@ -1,6 +1,6 @@
 'use strict';
 const L=require('./logic');
-const SNAPSHOT_MINUTES=[15,30,60];
+const SNAPSHOT_MINUTES=[15,30,60,120];
 const toMinute=p=>p.hour*60+p.minute;
 function compactDay(date,points){
  const bins=new Map(),valid=(points||[]).filter(x=>Number.isFinite(x.count)&&x.count>=0&&Number.isFinite(Date.parse(x.timestamp))&&L.allowed(x.timestamp));
@@ -52,12 +52,13 @@ function matchObservation(readings,target,tolerance=5){
  }
  return distance<=tolerance?best:null;
 }
-function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null){
+function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffHeadcounts=[]){
  const rows=[...(readings||[])].filter(x=>L.allowed(x.timestamp)).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
  // Additional weak-label analysis includes *all* candidate recounts.
  const allDrops=(recountEvents||[]).filter(e=>e.drop>0&&L.allowed(e.timestamp));
+ const confirmed=staffHeadcounts.filter(x=>x.source==='staff'&&L.allowed(x.timestamp));
  const groups={};
- for(const n of SNAPSHOT_MINUTES)groups[n]={sourceErrors:[],baselineErrors:[],recountErrors:[],bands:0,bandHits:0};
+ for(const n of SNAPSHOT_MINUTES)groups[n]={sourceErrors:[],baselineErrors:[],recountErrors:[],recountSignedErrors:[],recountBandHits:0,recountBands:0,recountStrongSamples:0,recountStrongErrors:[],staffErrors:[],staffBandHits:0,staffBands:0,bands:0,bandHits:0};
  const model=requestedModel||snapshots?.at(-1)?.modelVersion||'v3-recount-provisional';
  for(const s of snapshots||[]){
   if((s.modelVersion||'v3-recount-provisional')!==model)continue;
@@ -74,8 +75,28 @@ function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null){
    if(Number.isFinite(f.low)&&Number.isFinite(f.high)){
     g.bands++;if(observed.count>=f.low&&observed.count<=f.high)g.bandHits++;
    }
-   const weak=matchObservation(allDrops,target,10);
-   if(weak&&Number.isFinite(weak.count))g.recountErrors.push(Math.abs(f.predicted-weak.count));
+   const staff=matchObservation(confirmed,target,7.5);
+   if(staff){
+    g.staffErrors.push(staff.count-f.predicted);
+    if(Number.isFinite(f.low)&&Number.isFinite(f.high)){
+     g.staffBands++;
+     if(staff.count>=f.low&&staff.count<=f.high)g.staffBandHits++;
+    }
+   }
+   const weak=matchObservation(allDrops,target,7.5);
+   if(weak&&Number.isFinite(weak.count)){
+    const residual=weak.count-f.predicted;
+    g.recountErrors.push(Math.abs(residual));
+    g.recountSignedErrors.push(residual);
+    if(weak.count>0&&weak.drop>=5){
+     g.recountStrongSamples++;
+     g.recountStrongErrors.push(Math.abs(residual));
+    }
+    if(Number.isFinite(f.low)&&Number.isFinite(f.high)){
+     g.recountBands++;
+     if(weak.count>=f.low&&weak.count<=f.high)g.recountBandHits++;
+    }
+   }
   }
  }
  const round=n=>Math.round(n*10)/10;
@@ -83,7 +104,30 @@ function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null){
  return {model,horizons:Object.fromEntries(SNAPSHOT_MINUTES.map(n=>{
   const g=groups[n];return [n,{samples:g.sourceErrors.length,sourceMAE:avg(g.sourceErrors),
    persistenceMAE:avg(g.baselineErrors),candidateRecountSamples:g.recountErrors.length,
-   candidateRecountMAE:avg(g.recountErrors),illustrativeBandCoverage:g.bands?round(100*g.bandHits/g.bands):null}];
- })),explanation:'Source error measures reported counts, not verified occupancy; candidate recount errors are weak labels.'};
+   candidateRecountMAE:avg(g.recountErrors),candidateRecountBias:avg(g.recountSignedErrors.map(n=>-n)),
+   candidateRecountCoverage:g.recountBands?round(100*g.recountBandHits/g.recountBands):null,
+   strongerRecountSamples:g.recountStrongSamples,strongerRecountMAE:avg(g.recountStrongErrors),
+   staffSamples:g.staffErrors.length,staffMAE:avg(g.staffErrors.map(Math.abs)),staffBias:avg(g.staffErrors.map(n=>-n)),
+   staffCoverage:g.staffBands?round(100*g.staffBandHits/g.staffBands):null,
+   illustrativeBandCoverage:g.bands?round(100*g.bandHits/g.bands):null}];
+ })),residuals:Object.fromEntries(SNAPSHOT_MINUTES.map(n=>[n,groups[n].recountSignedErrors])),explanation:'Source error measures reported counts, not verified occupancy; candidate recount errors are weak labels.'};
 }
-module.exports={compactDay,rebuildQuarter,snapshot,scoreDay,matchObservation,SNAPSHOT_MINUTES};
+function validateRecountRanges(records,model){
+ const days=records.filter(row=>row.model===model).sort((a,b)=>a.date.localeCompare(b.date));
+ const fit=days.slice(0,-7),holdout=days.slice(-7);
+ const quantile=(sorted,q)=>sorted[Math.max(0,Math.min(sorted.length-1,Math.ceil(sorted.length*q)-1))];
+ return Object.fromEntries(SNAPSHOT_MINUTES.map(h=>{
+  const fitDays=fit.filter(row=>row.residuals?.[h]?.length);
+  const testDays=holdout.filter(row=>row.residuals?.[h]?.length);
+  const training=fitDays.flatMap(row=>row.residuals[h]).sort((a,b)=>a-b);
+  const test=testDays.flatMap(row=>row.residuals[h]);
+  if(fitDays.length<4||training.length<25||testDays.length<4||test.length<25){
+   return [h,{trainingSamples:training.length,holdoutSamples:test.length,holdoutDays:testDays.length}];
+  }
+  const low=quantile(training,.1),high=quantile(training,.9);
+  const coverage=Math.round(1000*test.filter(e=>e>=low&&e<=high).length/test.length)/10;
+  return [h,{lowOffset:low,highOffset:high,trainingSamples:training.length,holdoutSamples:test.length,
+   holdoutDays:testDays.length,coverage}];
+ }));
+}
+module.exports={compactDay,rebuildQuarter,snapshot,scoreDay,matchObservation,validateRecountRanges,SNAPSHOT_MINUTES};

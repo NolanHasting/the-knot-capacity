@@ -4,7 +4,7 @@ let busy=false,lastData=null;
 function time(s){return s?new Date(s).toLocaleTimeString([],{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}):'—';}
 function hourLabel(h){return (h%12||12)+':00 '+(h<12?'AM':'PM');}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-const setDayChart=bindChartPoints($('dayChart'),$('daySelection'));
+const setDayChart=bindChartPoints($('dayChart'),$('daySelection'),$('dayScrubber'),$('dayScrubberLabel'));
 const svg=(name,attr)=>`<${name} ${attr}/>`;
 function clearChart(text){setDayChart('<text x="45" y="125" fill="#bfbfbf" font-size="13">'+esc(text)+'</text>',{reset:true});}
 function dayChart(d){
@@ -65,9 +65,9 @@ function dayChart(d){
  }
  // Invisible touch targets keep the chart visually clean, but accessible.
  const markers=[];
- for(let i=0;i<history.length;i+=Math.max(1,Math.ceil(history.length/110))){
+ for(let i=0;i<history.length;i++){
   const p=history[i],ts=Date.parse(p.timestamp);
-  if(showNow&&ts===nowTs)continue;
+  if(showNow&&ts===nowTs||i>0&&i<history.length-1&&Math.floor(ts/60000)%5!==0)continue;
   const label=time(p.timestamp)+': '+p.count+' reported';
   markers.push('<circle class="chart-point" cx="'+x(ts).toFixed(2)+'" cy="'+y(p.count).toFixed(2)+'" r="'+(mobile?11:5)+'" fill="transparent" data-time="'+ts+'" data-kind="reported" data-info="'+esc(label)+'"/>');
  }
@@ -169,8 +169,8 @@ function renderQuieterLater(d){
  const result=window.KnotExperience?.quieterLater(d);
  const clock=m=>{const h=Math.floor(m/60);return (h%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+' '+(h<12?'AM':'PM');};
  const closed=result?.state==='closed',recommended=result?.state==='recommended',now=result?.state==='not_quieter';
- $('bestQuick').textContent=recommended?clock(result.start):now?'Now':closed?'Closed':result?.state==='no_window'?'No later slot':'Unavailable';
- $('bestQuickNote').textContent=recommended?result.average+' people on average':now?'No quieter hour forecast':closed?'Check tomorrow’s forecast':result?.state==='no_window'?'Not enough time before closing':'Waiting for a fresh forecast';
+ $('bestQuick').textContent=recommended?clock(result.start):now?'No quieter time':closed?'Closed':result?.state==='no_window'?'No later slot':'Unavailable';
+ $('bestQuickNote').textContent=recommended?result.average+' people on average':now?'Expected today':closed?'Check tomorrow’s forecast':result?.state==='no_window'?'Not enough time before closing':'Waiting for a fresh forecast';
 }
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 function renderCount(value){
@@ -203,17 +203,20 @@ function render(d){
  $('liveDot').dataset.state=state;
  renderCount(closed||state==='offline'||!Number.isFinite(d.count)?'—':d.count);
  $('status').textContent=live?({GREAT:'Quiet',GOOD:'Moderate',BAD:'Very busy',QUIET:'Quiet',MODERATE:'Moderate',BUSY:'Busy','VERY BUSY':'Very busy','AT CAPACITY':'At capacity'}[d.label]||''):'';
+ if(live&&Number.isFinite(d.max)&&d.count>=d.max)$('status').textContent='Reported count at or above '+d.max;
  $('status').style.color=live?color:delayed?'#ffc65c':'#ff6767';
  $('open').textContent=closed?(d.closureNotice?'Holiday closure':'Outside gym hours'):live?'':delayed?'Last reported count':'Count unavailable';
  const movement=live?(d.trend==='rising'?['↑','Getting busier']:d.trend==='falling'?['↓','Getting quieter']:['→','Steady']):null;
- $('trend').textContent=movement?movement[0]+' '+movement[1]:'No live trend';
+ const settling=live&&d.trendPer30==null&&d.lastInferredRecount&&Date.parse(d.sourceUpdated)-Date.parse(d.lastInferredRecount.timestamp)<10*60000;
+ $('trend').textContent=settling?'Trend unavailable after recount':movement?movement[0]+' '+movement[1]:'No live trend';
  $('trend').style.color=live?'#fff':'#aaa';
  $('fill').style.width=closed||state==='offline'||!Number.isFinite(d.percent)?'0%':Math.min(100,d.percent)+'%';$('fill').style.background=color;
- $('capacity').textContent=closed?'Outside gym hours':state!=='offline'&&Number.isFinite(d.percent)?d.percent+'% of capacity':'Capacity unavailable';
- $('updated').textContent=d.sourceUpdated?'Updated '+time(d.sourceUpdated)+' ET':'No reading received';
+ $('capacity').textContent=closed?'Outside gym hours':state!=='offline'&&Number.isFinite(d.max)?'Capacity reference: '+d.max+' people':'Capacity unavailable';
+ $('updated').textContent=d.sourceUpdated?'Last checked '+time(d.sourceUpdated)+' ET':'No reading received';
  const change=live?d.reportedChange30:null;
  $('rate').textContent=change&&Number.isFinite(change.change)?(change.change>0?'+':'')+change.change:'—';
- $('rateNote').textContent=change?'Reported count change':'Not enough recent data';
+ const recountAt=Date.parse(d.lastInferredRecount?.timestamp);
+ $('rateNote').textContent=change?(recountAt>Date.parse(change.from)&&recountAt<=Date.parse(change.to)?'Includes an inferred recount':'Reported count change'):'Not enough recent data';
  $('usual').textContent=d.typicalNow==null?'—':d.typicalNow;
  $('usualNote').textContent=Number.isFinite(d.typicalNow)?'Average of past reports':'Unavailable';
  const horizon=d.forecast?.horizonMinutes;
@@ -223,9 +226,9 @@ function render(d){
   live&&Number.isFinite(horizon)&&horizon<=60?'Closing within an hour':'Forecast unavailable';
  
  renderQuieterLater(d);
- renderHeat(d.heatmap);window.updateMemberExperience?.(d);
+ window.updateMemberExperience?.(d);
 }
-function errorState(message){
+function errorState(){
  lastData=null;window.dispatchEvent(new CustomEvent('knot:status',{detail:null}));
  window.updateMemberExperience?.(null);
  $('connection').textContent='Offline';$('liveDot').style.background='#ff6767';
@@ -236,16 +239,35 @@ function errorState(message){
  $('updated').textContent='No reading received';$('capacity').textContent='Capacity unavailable';
  if(!$('heatmap').children.length)renderHeat([]);
 }
+let weeklyChecked=0,weeklyLoading=false;
+async function refreshWeekly(){
+ if(weeklyLoading||Date.now()-weeklyChecked<5*60000)return;
+ weeklyLoading=true;
+ try{
+  const response=await fetch('/api/weekly',{signal:AbortSignal.timeout(8000)});
+  const data=await response.json();
+  if(!response.ok||!Array.isArray(data.heatmap))throw Error('Weekly patterns unavailable');
+  renderHeat(data.heatmap);
+  weeklyChecked=Date.now();
+ }catch{
+  if(!$('heatmap').children.length)renderHeat([]);
+ }finally{weeklyLoading=false;}
+}
 async function refresh(){
+ refreshWeekly();
  if(busy)return;
  busy=true;$('refresh').setAttribute('aria-disabled','true');
  try{
-  const res=await fetch('/api/status',{cache:'default',headers:{Accept:'application/json'}});
-  let data;try{data=await res.json();}catch{throw Error('Firebase /api/status did not return JSON (HTTP '+res.status+'). Confirm the getOccupancy function was deployed.');}
-  if(!res.ok||!data||data.ok!==true)throw Error((data&&data.error)||('API HTTP '+res.status));
+  const res=await fetch('/api/live',{signal:AbortSignal.timeout(8000),headers:{Accept:'application/json'}});
+  const data=await res.json();
+  if(!res.ok||data.ok!==true)throw Error('Live count unavailable');
   render(data);
- }catch(err){errorState(err.message||String(err));}
- finally{busy=false;$('refresh').removeAttribute('aria-disabled');}
+ }catch{
+  if(lastData&&Number.isFinite(lastData.count)&&Number.isFinite(Date.parse(lastData.sourceUpdated))&&
+   Date.now()-Date.parse(lastData.sourceUpdated)<=30*60000&&KnotSchedule.open(KnotSchedule.parts(new Date()))){
+   render({...lastData,dataState:'delayed',forecast:null,occupancyEstimate:{count:lastData.count,basis:'last_reported',experimental:true}});
+  }else errorState();
+ }finally{busy=false;$('refresh').removeAttribute('aria-disabled');}
 }
 $('refresh').onclick=refresh;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

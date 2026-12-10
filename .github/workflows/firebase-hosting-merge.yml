@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      rebuild_historical_schedule:
+        description: Rebuild saved aggregates for a retroactive schedule correction
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,7 +43,7 @@ jobs:
           node --check public/app.js
           node --check public/history.js
       - name: Install Firebase CLI
-        run: npm install --global firebase-tools
+        run: npm install --global firebase-tools@14.27.0
       - name: Configure Firebase credentials
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THEKNOTCAPACITY }}
@@ -67,7 +72,39 @@ jobs:
             echo "Runtime account: \`theknotcapacity@appspot.gserviceaccount.com\`"
             echo "If deployment fails with iam.serviceAccounts.actAs, grant **Service Account User** to the deployer on the runtime account in Google Cloud IAM, then rerun this workflow."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Exclude holiday closures from saved analytics and training
+      - name: Rebuild historical schedule aggregates
+        if: github.event_name == 'workflow_dispatch' && inputs.rebuild_historical_schedule
         run: node functions/rebuild-holiday-data.js
       - name: Deploy Hosting and Cloud Functions
         run: firebase deploy --project theknotcapacity --only functions,hosting --non-interactive
+      - name: Check deployed hours and live API
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 3 --max-time 15 "https://climbtheknot.live/schedule.js?rev=$GITHUB_SHA" | cmp - public/schedule.js
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const schedule = require('./functions/schedule');
+          async function read(path) {
+            const response = await fetch('https://climbtheknot.live/api/' + path, {signal: AbortSignal.timeout(15000)});
+            assert.equal(response.status, 200);
+            return response.json();
+          }
+          (async () => {
+            const now = new Date(), local = schedule.parts(now);
+            const live = await read('live');
+            assert.equal(live.ok, true);
+            assert.equal(live.schedule.date, local.day);
+            assert.deepEqual(live.schedule.hours, schedule.schedule(local).hours);
+            assert.equal(live.open, schedule.open(local));
+            if (live.open && local.hour * 60 + local.minute >= live.schedule.hours[0] * 60 + 4) {
+              assert.equal(live.dataState, 'live', 'No fresh count during scheduled hours');
+            }
+            const next = Array.from({length: 29}, (_, i) => schedule.parts(new Date(now.getTime() + (i + 1) * 86400000)));
+            const exception = next.find(p => schedule.schedule(p).hours[1] === 0) || next.find(p => schedule.schedule(p).reason);
+            if (exception) {
+              const future = await read('history?date=' + exception.day);
+              assert.deepEqual(future.schedule, schedule.schedule(exception));
+              assert.equal(Boolean(future.closed), future.schedule.hours[1] === 0);
+            }
+          })().catch(error => {console.error(error); process.exitCode = 1;});
+          JS

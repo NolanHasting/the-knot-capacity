@@ -133,13 +133,13 @@ function project(count,trend,seasonal,now,calibration=null){
  }
  const hour=predictions.find(x=>x.minutes===60)||predictions.find(x=>x.minutes>60)||predictions.at(-1);
  const requested=[15,30,60,120,240,480].filter(n=>n<=remaining);
- const calibrated=requested.length>0&&requested.every(n=>calibration?.horizons?.[n]?.days>=4&&calibration?.horizons?.[n]?.samples>=25);
+ const hasRecountHistory=requested.length>0&&requested.every(n=>calibration?.horizons?.[n]?.days>=4&&calibration?.horizons?.[n]?.samples>=25);
  return {modelVersion:'recount-seasonal-v4',current:count,estimatedStart:count,projected:hour.count,change:hour.count-count,
   closing:predictions.at(-1).count,points:predictions,horizonMinutes:remaining,
   confidence:support>=4?'DEVELOPING':'EARLY',matchingDays:support,
   method:'Live reported count + staff-recount historical profile',
-  intervalType:calibrated?'recount-calibrated-80':'partly-calibrated-or-provisional',
-  disclaimer:calibrated?'Shaded band uses historical recount forecast errors. Coverage may vary with time of day.':
+  intervalType:hasRecountHistory?'recount-informed-provisional':'partly-calibrated-or-provisional',
+  disclaimer:hasRecountHistory?'Shaded band is informed by historical recount errors and remains provisional for live forecasts.':
     'Shaded band uses available recount errors where possible; remaining ranges are provisional. Zero at close is assumed.'};
 }
 function backtest(docs,now=new Date()){

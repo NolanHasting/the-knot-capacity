@@ -6,6 +6,7 @@
  const exceptions={
   '2026-11-26':{hours:[0,0],reason:'Thanksgiving'},
   '2026-12-16':{hours:[7,17],reason:'Staff holiday party'},
+  '2026-12-17':{hours:[10,17],reason:'Staff holiday party'},
   '2026-12-24':{hours:[7,17],reason:'Christmas Eve'},
   '2026-12-25':{hours:[0,0],reason:'Christmas Day'},
   '2026-12-31':{hours:[7,17],reason:'New Year’s Eve'},

@@ -67,8 +67,8 @@
     <div class="reading-update"><span id="updated">Waiting for a reading</span><button class="refresh" id="refresh" type="button">Refresh</button></div>
    </div>
     <dl class="count-context">
-     <div><dt>Last recount</dt><dd><strong id="recountNow">—</strong><small id="recountNote"></small></dd></div>
-     <div><dt>Predicted actual count</dt><dd><strong id="estimateNow">—</strong><small id="estimateNote"></small></dd></div>
+     <div><dt>Last inferred recount</dt><dd><strong id="recountNow">—</strong><small id="recountNote"></small></dd></div>
+     <div><dt>Estimated crowd</dt><dd><strong id="estimateNow">—</strong><small id="estimateNote"></small></dd></div>
     </dl>
   </article>
   <article class="panel outlook-panel" aria-labelledby="outlook-heading">
@@ -101,11 +101,13 @@
    <div id="historySummary" class="history-summary" aria-live="polite">Today</div>
    <span id="forecastType"></span>
   </div>
+  <p id="selectedHours" class="fine"></p>
   <div class="chart-scroll"><svg class="chart" id="dayChart" viewBox="0 0 600 250" role="img" aria-label="Crowd by time on the selected date" aria-describedby="dayNote"></svg></div>
   <div class="legend" aria-label="Chart legend">
    <span data-series="reported"><i></i>Reported</span><span data-series="forecast"><i class="forecast"></i>Forecast</span><span data-series="range"><i class="band"></i>Estimated range</span><span data-series="recounts"><i class="recount"></i>Recount</span>
   </div>
-  <p class="graph-selection" id="daySelection" aria-live="polite">Select a point to see the count.</p>
+  <label id="dayScrubberLabel" class="fine" hidden>Explore timeline <input id="dayScrubber" type="range" min="0" max="0" value="0" aria-describedby="daySelection"></label>
+  <p class="graph-selection" id="daySelection" aria-live="polite">Tap the graph or use the crowd timeline slider.</p>
   <p class="chartnote" id="dayNote"></p>
  </article>
 </section>
@@ -137,7 +139,7 @@
 </section>
 
 <section class="tracker-section" id="patterns" aria-labelledby="patterns-heading">
- <h2 id="patterns-heading">Typical week</h2>
+ <h2 id="patterns-heading">Typical week · regular hours</h2>
  <div class="panel patterns-panel">
   <p class="fine" id="heatHelp">Average reported crowd by day and hour. Select a square for its count, or use the arrow keys to explore.</p>
   <div id="heatDetail" class="heat-detail" role="status">Select a day and hour.</div>
