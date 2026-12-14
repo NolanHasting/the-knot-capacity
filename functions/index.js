@@ -50,8 +50,8 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
  const minuteId=`${p.day}_${String(p.hour).padStart(2,'0')}${String(p.minute).padStart(2,'0')}`;
  const dayRef=db.collection('days').doc(p.day);
  await db.runTransaction(async tx=>{
-  const [prevSnap,daySnap,weeklySnap,modelSnap]=await Promise.all([
-   tx.get(STATUS),tx.get(dayRef),tx.get(WEEKLY),tx.get(SEASONAL)]);
+  const [prevSnap,daySnap,weeklySnap,modelSnap,staffSnap]=await Promise.all([
+   tx.get(STATUS),tx.get(dayRef),tx.get(WEEKLY),tx.get(SEASONAL),tx.get(db.collection('staffHeadcounts').doc(p.day))]);
   if(prevSnap.exists&&prevSnap.data().lastMinuteId===minuteId)return; // retry-safe once per minute
   const old=prevSnap.exists?prevSnap.data():{},day=daySnap.exists?daySnap.data():{points:[]};
   const savedWeekly=weeklySnap.data();
@@ -62,19 +62,20 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
   const correction=R.update(old.scheduleVersion===L.Schedule.VERSION?old.recountModel||{}:{},priorPoint,count,now);
   const nextWeekly=L.addWeekly(weekly,p,count);
   const model=modelSnap.exists?modelSnap.data():null;
-  // Staff recounts provide calibration labels; raw drop sizes are NOT departures.
-  // Keep current source count as the visible, continuous anchor of the chart.
-  const projection=model?.scheduleVersion===L.Schedule.VERSION&&model?.seasonal?.days>=3&&model.seasonal.recounts>=6?
-   S.project(count,rate,model.seasonal,now,model.calibration):
-   L.forecast(count,rate,nextWeekly,now,null);
   const sample={timestamp:now.toISOString(),count};
+  const updatedPoints=[...(day.points||[]),sample];
+  const season=model?.scheduleVersion===L.Schedule.VERSION?model.seasonal:null;
+  const trained=season?.version===S.VERSION&&season.days>=3&&season.recounts>=6;
+  const ctx=trained?S.context(updatedPoints,now,staffSnap.data()?.points||[]):null;
+  const projection=trained?S.project(count,rate,season,now,season.calibration,ctx):
+   L.forecast(count,rate,nextWeekly,now,null);
   const status={scheduleVersion:L.Schedule.VERSION,...L.crowd(count,true),open:true,count,trend:direction.key,trendLabel:direction.label,trendArrow:direction.arrow,
    trendPer30:rate,forecast:projection,updated:now.toISOString(),sourceUpdated:now.toISOString(),
    lastLogged:now.toISOString(),lastMinuteId:minuteId,recent:[...oldRecent,sample].slice(-50),
-   recountModel:correction.state,estimatedNow:correction.estimatedNow,
-   estimateBasis:correction.estimateBasis,estimateAgeMinutes:correction.estimateAgeMinutes,
+   recountModel:correction.state,estimatedNow:trained?projection.estimatedStart:correction.estimatedNow,
+   estimateBasis:trained?(ctx.verified?'staff_adjusted':'recount_adjusted'):correction.estimateBasis,
+   estimateAgeMinutes:trained?ctx.age:correction.estimateAgeMinutes,
    isPossibleRecount:correction.isReset,lastRecountCandidateAt:correction.event?now.toISOString():old.lastRecountCandidateAt||null,error:null};
-  const updatedPoints=[...(day.points||[]),sample];
   tx.set(dayRef,{date:p.day,points:updatedPoints,updated:now.toISOString()});
   // Store compact summaries and frozen predictions once per quarter-hour.
   if(p.minute%15===0){
@@ -125,7 +126,7 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
    ok:true,open:status.open,count:status.count,label:status.label,level:status.level,color:status.color,
    forecast:status.forecast,trend:status.trend,trendPer30:status.trendPer30,
    sourceUpdated:status.sourceUpdated,lastLogged:status.lastLogged,
-   max:L.MAX,percent:status.count==null?null:Math.round(status.count/L.MAX*100),typicalNow:L.typical(weekly,p).average,
+   max:L.MAX,percent:status.count==null?null:Math.round(status.count/L.MAX*100),typicalNow:L.priorTypical(weekly,p).average,
    reportedChange30:L.reportedChange30(status.recent,now)
   }:L.summarize(status,d?.exists?d.data():{},weekly,now);
   // Schedule and collection health are independent. A failed opening/closing
@@ -208,7 +209,7 @@ exports.getHistory=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
    const model=await SEASONAL.get();
    const trained=model.exists?model.data():null;
    const season=trained?.scheduleVersion===L.Schedule.VERSION?trained.seasonal:null;
-   if(season?.days>=3&&season.recounts>=6)response=S.futureDay(date,season);
+   if(season?.version===S.VERSION&&season.days>=3&&season.recounts>=6)response=S.futureDay(date,season);
    // A trained model can have no supported observations for a particular
    // weekday/hour; in that case preserve the historical source-based fallback.
    if(!response?.points?.length||response.points.some(p=>p.count===null)){
@@ -251,7 +252,7 @@ exports.scoreOccupancyForecasts=onSchedule({schedule:'15 2 * * *',timeZone:L.TZ,
  const points=raw.exists?raw.data().points||[]:[];
  const versions=[...new Set(snapshots.map(s=>s.modelVersion||'v3-recount-provisional'))];
  const scores=Object.fromEntries(versions.map(v=>[v,A.scoreDay(points,snapshots,recounts,v,staff.data()?.points||[])]));
- const active=versions.at(-1)||'v3-recount-provisional';
+ const active=snapshots.at(-1)?.modelVersion||'v3-recount-provisional';
  const scored=scores[active]||A.scoreDay(points,[],recounts,active);
  const {residuals,...metrics}=scored;
  const row={date,model:active,residuals};
@@ -267,21 +268,25 @@ exports.scoreOccupancyForecasts=onSchedule({schedule:'15 2 * * *',timeZone:L.TZ,
 });
 
 /**
- * Retrains once per day using previously completed days. The 60-day horizon
+ * Retrains once per day using previously completed days. The bounded history
  * is bounded; no partial current day or future date can leak into training.
  * Backtests walk forward by full day and score later recount endings.
  */
 exports.trainSeasonalForecast=onSchedule({schedule:'20 4 * * *',timeZone:L.TZ,
  region:REGION,memory:'512MiB',timeoutSeconds:240,maxInstances:1,serviceAccount:RUNTIME_SERVICE_ACCOUNT},async()=>{
  const now=new Date(),today=L.parts(now).day;
- const lower=new Date(Date.parse(today+'T12:00:00Z')-65*86400000).toISOString().slice(0,10);
- const dayDocs=await db.collection('days').orderBy(FieldPath.documentId()).startAt(lower).endBefore(today).limit(65).get();
- const records=dayDocs.docs.map(d=>({...d.data(),date:d.id})).filter(d=>Array.isArray(d.points)&&d.points.length);
+ const lower=new Date(Date.parse(today+'T12:00:00Z')-S.HISTORY*86400000).toISOString().slice(0,10);
+ const completed=name=>db.collection(name).orderBy(FieldPath.documentId()).startAt(lower).endBefore(today).limit(S.HISTORY).get();
+ const [dayDocs,staffDocs]=await Promise.all([completed('days'),completed('staffHeadcounts')]);
+ const records=S.mergeDays(dayDocs.docs,staffDocs.docs);
  const seasonal=S.train(records,now);
- const calibration=S.backtest(records,now);
- await SEASONAL.set({scheduleVersion:L.Schedule.VERSION,seasonal,calibration,updatedAt:now.toISOString(),recordDays:records.length});
- logger.info('Seasonal model trained',{recordDays:records.length,recounts:seasonal.recounts,
-  calibratedHorizons:Object.values(calibration.horizons).filter(x=>x.p80!==null).length});
+ if(seasonal.days<3||seasonal.recounts<6){
+  logger.warn('Skipped seasonal replacement due to insufficient data',{days:seasonal.days});
+  return;
+ }
+ await SEASONAL.set({scheduleVersion:L.Schedule.VERSION,seasonal,updatedAt:now.toISOString(),recordDays:records.length});
+ logger.info('Seasonal model trained',{recordDays:records.length,recounts:seasonal.recounts,staff:seasonal.staff,
+  calibratedHorizons:Object.values(seasonal.calibration.horizons).filter(x=>x.p80!==null).length});
 });
 
  // Anonymous, write-only feedback. Global and browser quotas bound Firestore spend.
@@ -362,9 +367,9 @@ exports.getAdminDashboard=onRequest({region:REGION,memory:'256MiB',timeoutSecond
    await db.runTransaction(async tx=>{
     const doc=await tx.get(ref);
     const points=doc.data()?.points||[];
-    const retained=points.filter(p=>p.timestamp!==iso);
+    const retained=points.filter(p=>p.timestamp.slice(0,16)!==iso.slice(0,16));
     if(retained.length>=120)throw Error('Daily headcount limit');
-    tx.set(ref,{points:[...retained,{timestamp:iso,count,source:'staff'}]});
+    tx.set(ref,{points:[...retained,{timestamp:iso,count,source:'staff',recordedAt:now.toISOString()}]});
    });
    return res.status(201).json({ok:true,timestamp:iso});
   }catch(error){
@@ -379,15 +384,16 @@ exports.getAdminDashboard=onRequest({region:REGION,memory:'256MiB',timeoutSecond
    const first=new Date(Date.parse(today+'T12:00:00Z')-(days-1)*86400000).toISOString().slice(0,10);
    return db.collection(collection).orderBy(FieldPath.documentId()).startAt(first).endAt(today).get();
   };
-  const [daily,feedback,scores,current]=await Promise.all([
+  const [daily,feedback,scores,current,trained]=await Promise.all([
    recent('productDaily',30),
    db.collection('memberFeedback').orderBy('createdAt','desc').limit(50).get(),
    recent('forecastScores',14),
-   STATUS.get()
+   STATUS.get(),SEASONAL.get()
   ]);
   const newestFirst=snapshot=>snapshot.docs.slice().reverse().map(doc=>({...doc.data(),date:doc.id}));
   return res.json({ok:true,daily:newestFirst(daily),feedback:feedback.docs.map(d=>P.feedbackView(d.data())),
-   scores:newestFirst(scores),health:{...health(current.data()||{}),lastLogged:current.data()?.lastLogged||null,
+   scores:newestFirst(scores),health:{model:trained.data()?.seasonal?.version||null,trainedAt:trained.data()?.updatedAt||null,
+    trainingStaffCounts:trained.data()?.seasonal?.staff??null,trainingLabels:trained.data()?.seasonal?.recounts??null,...health(current.data()||{}),lastLogged:current.data()?.lastLogged||null,
     lastSourceErrorAt:current.data()?.sourceErrorAt||null,lastScoredDay:scores.docs.at(-1)?.id||null}});
  }catch(e){logger.error('Admin dashboard read failed');return res.status(503).json({ok:false,error:'Unable to load dashboard.'});}
 });

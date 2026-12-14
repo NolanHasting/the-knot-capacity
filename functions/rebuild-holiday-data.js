@@ -12,6 +12,7 @@ async function rebuild(){
   if(previous.data()?.scheduleVersion===L.Schedule.VERSION)return {alreadyApplied:true};
   const snapshot=await tx.get(db.collection('days').orderBy(FieldPath.documentId()));
   if(snapshot.size>450)throw new Error('History exceeds atomic migration limit; use a paginated migration.');
+  const staff=await tx.get(db.collection('staffHeadcounts').orderBy(FieldPath.documentId(),'desc').limit(S.HISTORY+1));
   const records=snapshot.docs.map(d=>({...d.data(),date:d.id}));
   let weekly={total:0,started:previous.data()?.started||null,scheduleVersion:L.Schedule.VERSION};
   for(const doc of records){
@@ -21,9 +22,10 @@ async function rebuild(){
    tx.set(db.doc('dailySummaries/'+doc.date),A.compactDay(doc.date,points));
   }
   const now=new Date(),today=L.parts(now).day;
-  const recent=records.filter(d=>d.date<today&&Date.parse(d.date+'T12:00:00Z')>=Date.parse(today+'T12:00:00Z')-65*86400000);
+  const lower=new Date(Date.parse(today+'T12:00:00Z')-S.HISTORY*86400000).toISOString().slice(0,10);
+  const recent=S.mergeDays(snapshot.docs,staff.docs).filter(d=>d.date>=lower&&d.date<today);
   tx.set(weeklyRef,weekly);
-  tx.set(db.doc('system/seasonalModel'),{scheduleVersion:L.Schedule.VERSION,seasonal:S.train(recent,now),calibration:S.backtest(recent,now),updatedAt:now.toISOString(),recordDays:recent.length});
+  tx.set(db.doc('system/seasonalModel'),{scheduleVersion:L.Schedule.VERSION,seasonal:S.train(recent,now),updatedAt:now.toISOString(),recordDays:recent.length});
   return {days:records.length,includedPoints:weekly.total};
  });
  console.log('Holiday data rebuild:',result);

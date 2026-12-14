@@ -1,6 +1,6 @@
 'use strict';
 const L=require('./logic');
-const SNAPSHOT_MINUTES=[15,30,60,120];
+const SNAPSHOT_MINUTES=[15,30,60,120,240,480];
 const toMinute=p=>p.hour*60+p.minute;
 function compactDay(date,points){
  const bins=new Map(),valid=(points||[]).filter(x=>Number.isFinite(x.count)&&x.count>=0&&Number.isFinite(Date.parse(x.timestamp))&&L.allowed(x.timestamp));
@@ -54,9 +54,9 @@ function matchObservation(readings,target,tolerance=5){
 }
 function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffHeadcounts=[]){
  const rows=[...(readings||[])].filter(x=>L.allowed(x.timestamp)).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
- // Additional weak-label analysis includes *all* candidate recounts.
+ // Keep confirmed staff labels and inferred corrections in separate groups.
  const allDrops=(recountEvents||[]).filter(e=>e.drop>0&&L.allowed(e.timestamp));
- const confirmed=staffHeadcounts.filter(x=>x.source==='staff'&&L.allowed(x.timestamp));
+ const confirmed=staffHeadcounts.filter(x=>x.source==='staff'&&Number.isInteger(x.count)&&x.count>=0&&L.allowed(x.timestamp));
  const groups={};
  for(const n of SNAPSHOT_MINUTES)groups[n]={sourceErrors:[],baselineErrors:[],recountErrors:[],recountSignedErrors:[],recountBandHits:0,recountBands:0,recountStrongSamples:0,recountStrongErrors:[],staffErrors:[],staffBandHits:0,staffBands:0,bands:0,bandHits:0};
  const model=requestedModel||snapshots?.at(-1)?.modelVersion||'v3-recount-provisional';
@@ -69,12 +69,15 @@ function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffH
    const target=start+n*60000;
    if(!L.allowed(target))continue;
    const observed=matchObservation(rows,target);
-   if(!observed)continue;
-   const g=groups[n];g.sourceErrors.push(Math.abs(f.predicted-observed.count));
-   g.baselineErrors.push(Math.abs(s.sourceCount-observed.count));
-   if(Number.isFinite(f.low)&&Number.isFinite(f.high)){
-    g.bands++;if(observed.count>=f.low&&observed.count<=f.high)g.bandHits++;
+   const g=groups[n];
+   if(observed){
+    g.sourceErrors.push(Math.abs(f.predicted-observed.count));
+    g.baselineErrors.push(Math.abs(s.sourceCount-observed.count));
+    if(Number.isFinite(f.low)&&Number.isFinite(f.high)){
+     g.bands++;if(observed.count>=f.low&&observed.count<=f.high)g.bandHits++;
+    }
    }
+   // A verified count is independently scoreable during a feed outage.
    const staff=matchObservation(confirmed,target,7.5);
    if(staff){
     g.staffErrors.push(staff.count-f.predicted);
@@ -83,7 +86,7 @@ function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffH
      if(staff.count>=f.low&&staff.count<=f.high)g.staffBandHits++;
     }
    }
-   const weak=matchObservation(allDrops,target,7.5);
+   const weak=staff?null:matchObservation(allDrops,target,7.5);
    if(weak&&Number.isFinite(weak.count)){
     const residual=weak.count-f.predicted;
     g.recountErrors.push(Math.abs(residual));

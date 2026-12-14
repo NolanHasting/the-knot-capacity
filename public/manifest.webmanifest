@@ -1,12 +1,12 @@
 {
   "id": "/",
-  "name": "Knot Capacity",
+  "name": "Climb the Knot",
   "short_name": "Knot",
   "start_url": "/?utm_source=installed",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#111613",
+  "theme_color": "#111613",
   "icons": [
     {
       "src": "/favicon.svg",

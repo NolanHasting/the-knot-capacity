@@ -1,5 +1,6 @@
 'use strict';
 const L=require('./logic');
+const {VERSION}=require('./seasonal');
 function health(status={},now=new Date()){
  const p=L.parts(now),scheduledOpen=L.openNow(p);
  const stamp=Date.parse(status.sourceUpdated||'');
@@ -24,6 +25,9 @@ function occupancyEstimate(status,last,state,now,typicalNow){
  if(state==='closed')return estimate(0,'closed');
  const count=status.count;
  if(state==='live'&&Number.isFinite(count)){
+  if(status.forecast?.modelVersion===VERSION&&Number.isFinite(status.forecast.estimatedStart)){
+   return estimate(status.forecast.estimatedStart,status.estimateBasis==='staff_adjusted'?'staff_adjusted':'recount_adjusted');
+  }
   const model=status.recountModel||{};
   const minutes=(Date.parse(status.sourceUpdated)-Date.parse(last?.timestamp))/60000;
   if(last&&model.lastResetAt===last.timestamp&&minutes>=0&&model.rateSamples>=2&&
