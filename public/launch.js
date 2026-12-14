@@ -52,18 +52,13 @@
    if(blob&&version===snapshotVersion)snapshot={blob,reading};
   }).catch(()=>{});
  });
- function download(blob){
-  const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download='knot-conditions.png';a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
- }
  async function share(){
   // Use a finished image so the first share or clipboard call runs directly
   // in the tap handler, including on Safari. Share the link if it isn't ready.
   const img=snapshot,reading=img?.reading;
   const text=reading?'The Knot: '+reading.count+' people reported · '+timestamp.format(new Date(reading.sourceUpdated)):
    'Check the crowd at The Knot';
-  const payload={title:'Knot Capacity',text,url:link};
+  const payload={title:'Climb the Knot',text,url:link};
   window.knotEvent('share_initiated');
   try{
    if(img&&navigator.share&&navigator.canShare&&typeof File==='function'){
@@ -83,19 +78,16 @@
    }
    if(navigator.share){
     await navigator.share(payload);
-    if(img)download(img.blob);
-    msg(img?'Link shared and image downloaded.':'Link shared.');
+    msg('Link shared.');
     return;
    }
    if(navigator.clipboard?.writeText){
     await navigator.clipboard.writeText(link);
-    if(img)download(img.blob);
-    msg(img?'Link copied and image downloaded.':'Link copied.');
+    msg('Link copied.');
     return;
    }
   }catch(error){if(error.name==='AbortError')return;}
-  if(img)download(img.blob);
-  msg(img?'Image downloaded. Share this link.':'Share this link.',link);
+  msg('Share this link',link);
  }
  el('shareConditions').onclick=share;
  el('widgetGuide').addEventListener('click',()=>window.knotEvent('widget_guide_opened'));

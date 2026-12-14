@@ -133,7 +133,7 @@ function render(d){
  if(live&&Number.isFinite(d.max)&&d.count>=d.max)$('status').textContent='At capacity';
  $('status').style.color=live?color:delayed?'#ffc65c':'#ff6767';
  $('open').textContent=closed?'Outside gym hours':live?'':delayed?'Last reported count':'Count unavailable';
- const movement=live?(d.trend==='rising'?['↑','Getting busier']:d.trend==='falling'?['↓','Getting quieter']:['→','Steady']):null;
+ const movement=live?(d.trend==='rising'?['↑','Count rising']:d.trend==='falling'?['↓','Count falling']:['→','Steady']):null;
  const settling=live&&d.trendPer30==null&&d.lastInferredRecount&&Date.parse(d.sourceUpdated)-Date.parse(d.lastInferredRecount.timestamp)<10*60000;
  $('trend').textContent=settling?'After recount':live&&d.trendPer30==null?'Checking trend':movement?movement[0]+' '+movement[1]:'';
  $('trend').style.color=live?'#fff':'#aaa';
@@ -184,12 +184,17 @@ async function refresh(){
  if(busy)return;
  busy=true;$('refresh').setAttribute('aria-disabled','true');
  try{
-  const data=await readView('live');
+  let data=await readView('live');
   if(data.dataState==='live'&&(!Number.isFinite(data.count)||!Number.isFinite(Date.parse(data.sourceUpdated))))throw Error('Invalid reading');
+  if(data.dataState==='live'){
+   const age=Date.now()-Date.parse(data.sourceUpdated);
+   if(age>1800000||age< -60000)throw Error('Unreliable timestamp');
+   if(age>180000)data={...data,dataState:'delayed',forecast:null,occupancyEstimate:null};
+  }
   render(data);
  }catch{
   if(lastData&&Number.isFinite(lastData.count)&&Number.isFinite(Date.parse(lastData.sourceUpdated))&&
-   Date.now()-Date.parse(lastData.sourceUpdated)<=30*60000&&KnotSchedule.open(KnotSchedule.parts(new Date()))){
+   Date.parse(lastData.sourceUpdated)<=Date.now()+60000&&Date.now()-Date.parse(lastData.sourceUpdated)<=30*60000&&KnotSchedule.open(KnotSchedule.parts(new Date()))){
    render({...lastData,dataState:'delayed',forecast:null,occupancyEstimate:{count:lastData.count,basis:'last_reported',experimental:true}});
   }else errorState();
  }finally{busy=false;$('refresh').removeAttribute('aria-disabled');}

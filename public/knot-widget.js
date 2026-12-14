@@ -1,6 +1,6 @@
 // Scriptable small widget. Independent project.
 const endpoint='https://climbtheknot.live/api/status';
-const w=new ListWidget();w.backgroundColor=new Color('#101410');w.setPadding(12,12,12,12);w.url='https://climbtheknot.live/';w.refreshAfterDate=new Date(Date.now()+5*60000);
+const w=new ListWidget();w.backgroundColor=new Color('#101410');w.setPadding(12,12,12,12);w.url='https://climbtheknot.live/?utm_source=installed';w.refreshAfterDate=new Date(Date.now()+5*60000);
 function text(s,size,color,bold=false){const t=w.addText(String(s));t.font=bold?Font.boldSystemFont(size):Font.systemFont(size);t.textColor=new Color(color);t.lineLimit=1;t.minimumScaleFactor=.7;return t;}
 let d=null;try{const r=new Request(endpoint);r.timeoutInterval=10;d=await r.loadJSON();if(!d.ok)d=null;}catch{}
 const age=d?.sourceUpdated?(Date.now()-Date.parse(d.sourceUpdated))/60000:Infinity;

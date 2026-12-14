@@ -4,15 +4,19 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const {randomUUID}=require('node:crypto');
 const source=fs.readFileSync(require.resolve('../public/analytics-client.js'),'utf8');
-function start({origin='https://climbtheknot.live',preference=null,storageFails=false,local=new Map(),session=new Map(),pathname='/'}={}){
+function start({origin='https://climbtheknot.live',preference=null,storageFails=false,local=new Map(),session=new Map(),pathname='/',search=''}={}){
  if(preference!==null)local.set('knot-analytics-consent',preference);
  const events=[],scripts=[],listeners={},checkbox={};
  const storage=map=>({getItem(k){if(storageFails)throw Error('disabled');return map.get(k)||null;},setItem(k,v){if(storageFails)throw Error('disabled');map.set(k,v);},removeItem(k){map.delete(k);}});
  const window={KNOT_CONFIG:{ga4:'G-TEST123'},addEventListener:(event,callback)=>listeners[event]=callback};
- const context={window,document:{getElementById:()=>checkbox,referrer:'',createElement:()=>({}),head:{append:s=>scripts.push(s)}},location:{origin,search:'',pathname},localStorage:storage(local),sessionStorage:storage(session),crypto:{randomUUID},URL,URLSearchParams,Intl,Date,fetch:(url,options)=>{events.push({url,...JSON.parse(options.body)});return Promise.resolve({ok:true});}};
+ const context={window,document:{getElementById:()=>checkbox,referrer:'',createElement:()=>({}),head:{append:s=>scripts.push(s)}},location:{origin,search,pathname},localStorage:storage(local),sessionStorage:storage(session),crypto:{randomUUID},URL,URLSearchParams,Intl,Date,fetch:(url,options)=>{events.push({url,...JSON.parse(options.body)});return Promise.resolve({ok:true});}};
  vm.runInNewContext(source,context);
  return {window,events,scripts,checkbox,listeners,local,session};
 }
+const campaign=start({search:'?utm_source=Instagram&utm_campaign=opening'});
+assert.equal(campaign.events[0].channel,'instagram');
+assert.equal(start({search:'?utm_source=arbitrary_string'}).events[0].channel,'direct');
+assert(!JSON.stringify(campaign.events).includes('opening'));
 const first=start();assert.equal(first.checkbox.checked,true);assert.equal(first.events.length,1);assert.equal(first.events[0].event,'page_view');assert(first.events[0].viewId);assert.equal(first.scripts.length,1);
 first.window.knotEvent('plan_view');assert.equal(first.events.at(-1).event,'plan_view');
 assert.equal(first.events[0].visitor,first.events[1].visitor);assert.equal(first.events[0].session,first.events[1].session);

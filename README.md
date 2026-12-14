@@ -27,23 +27,19 @@ flowchart TD
 
 ## Occupancy model
 
-### What a drop tells us
+The latest **reported count** comes directly from the gym. Check-ins raise the total, and the feed provides no individual checkout records. **Estimated inside** accounts for likely departures. A correction in the feed can change both numbers.
 
-The public feed gives one count at a time. It appears to rise as people check in, and it gives no checkout records. When the count falls from 48 to 40, the model treats 40 as a likely staff recount. That eight-person drop could reflect people leaving over several minutes while others checked in. The tracker groups nearby downward steps into one event and marks the final reading. An upward recount is hard to distinguish from check-ins. [Recount detection](functions/recounts.js)
+- [Recount detection](functions/recounts.js) groups nearby downward steps. The final count is the likely headcount. A rise could be an arrival or an upward correction.
+- [Training](functions/seasonal.js) joins up to 90 completed Eastern dates from `days` and `staffHeadcounts`. A staff entry replaces inferred labels within 7½ minutes, including upward corrections. Verified observations receive four times the weight of comparable inferred counts in the daily profiles and regression. A day contributes at most one value per quarter-hour slot. Member feedback stays separate.
+- [UF seasonality](functions/academic.js) separates class days, reading days and exams, and breaks. It progressively mixes term and break profiles on January 4–10. Regular classes resume January 11. The size of the January increase comes from the difference in the two learned profiles and will change as new counts arrive. Revisit the dates each academic year using the [UF calendar](https://catalog.ufl.edu/UGRD/dates-deadlines/2026-2027/).
+- Live estimates combine the time since a correction, increases over the last 30 and 90 minutes, the most recent headcount, the current counter and the expected crowd for that time. A recent signed-in staff entry can correct the estimate in either direction. Backdated entries never become live inputs before the time they were entered.
+- For each horizon, ridge regression learns adjustments to the historical curve with a decaying live offset. The chart begins at the observed count and reaches zero at scheduled closing. The planner excludes the last hour to avoid suggesting an artificial dip. A future date uses its own weekday, academic period and gym schedule.
+- Forecast ranges use the 80th percentile of absolute errors in day-by-day replay when there are at least 25 outcomes on four dates at a horizon. They use only staff labels once those meet the same threshold. Before then, they use pooled recounts or a provisional fallback. Ranges between measured horizons are interpolated. Beyond eight hours the width is extrapolated.
+- [Daily scoring](functions/analytics.js) compares saved forecasts with later source readings, inferred recounts and staff headcounts in separate columns. The private dashboard shows the numbers of labels, errors, coverage and model health.
 
-### Estimating the crowd now
+### Launch review, December 14, 2026
 
-The estimate starts with the reported count. When a new drop starts at five people or more and follows a similar correction 20 to 240 minutes earlier that day, the model divides the drop by the elapsed time to update its running rate. After two samples, the model can apply that rate to the time since the latest eligible recount that day. For example, if the feed says **42** and the rate is one person every five minutes, 20 minutes since a recount gives **~38**. The adjustment uses at most 60 minutes of elapsed time. With a live feed and too little evidence for a correction, the panel uses the gym’s count. During a feed interruption, it uses the historical average for that weekday and hour if available, then the last reported count. [Estimate selection](functions/health.js)
-
-### Forecasting later today
-
-The chart starts at the reported count so the forecast continues from the last observed point. Recent movement contributes most near the start. Farther out, the forecast draws on a 15-minute profile trained nightly on up to 60 completed days of inferred recounts. Matching weekdays get more weight, and a day’s weight halves every 28 days. The forecast uses a baseline built from reported counts until there are at least six inferred recounts across three days. Zero at scheduled closing is an assumption. [Forecast model](functions/seasonal.js)
-
-### Checking forecast accuracy
-
-Every 15 minutes, the backend can save forecasts for 15, 30, 60, and 120 minutes ahead. The following morning it scores them by model version against later feed readings and compares their errors with a baseline that holds the starting count steady. It compares inferred recounts and administrator-recorded staff headcounts separately. A candidate asymmetric range uses residuals from frozen live forecasts and is evaluated on the latest seven held-out days. The candidate appears in the private dashboard for review. [Daily scoring](functions/analytics.js)
-
-A separate backtest trains on earlier days, starts at an inferred recount, and checks the forecast against a later recount. At each horizon, 25 comparisons across at least four days are needed to use the 80th percentile of past errors for the shaded range. The displayed range is provisional for live forecasts. Staff can provide an independent label through the private dashboard by entering a headcount from today’s open hours. [Backtest and range calibration](functions/seasonal.js)
+The [review notes](docs/launch-review.md) include the replay, evidence limits, preview workflow and suggested campaign links.
 
 ## Local development
 

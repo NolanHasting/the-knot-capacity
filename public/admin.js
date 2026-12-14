@@ -4,6 +4,7 @@ const node=(t,v)=>{const n=document.createElement(t);n.textContent=v;return n;};
 function table(target,label,headers,rows){
  const t=node('table',''),head=t.createTHead().insertRow(),body=t.createTBody();
  t.setAttribute('aria-label',label);
+ if(['Sessions by source','Feature use'].includes(label))t.createCaption().textContent=label;
  for(const value of headers){
   const th=node('th',value);th.scope='col';head.append(th);
  }
@@ -46,7 +47,9 @@ async function start(){
   const totals={},events={},channels={};for(const row of d.daily){for(const k of ['visitors','newVisitors','returningVisitors','sessions'])totals[k]=(totals[k]||0)+(row[k]||0);for(const [k,v] of Object.entries(row.events||{}))events[k]=(events[k]||0)+v;for(const [k,v] of Object.entries(row.channels||{}))channels[k]=(channels[k]||0)+v;}
   el('totals').textContent='Visitor-days: '+(totals.visitors||0)+' · New browsers: '+(totals.newVisitors||0)+' · Returning visitor-days: '+(totals.returningVisitors||0)+' · Sessions: '+(totals.sessions||0);
   table(el('daily'),'Daily activity',['Date','Visitors','New','Returning','Sessions'],d.daily.map(r=>[r.date,r.visitors||0,r.newVisitors||0,r.returningVisitors||0,r.sessions||0]));
-  el('events').textContent=JSON.stringify({channels,events},null,2);
+  table(el('events'),'Sessions by source',['Source','Sessions'],Object.entries(channels).sort((a,b)=>b[1]-a[1]));
+  const actions=node('div','');el('events').append(actions);
+  table(actions,'Feature use',['Action','Events'],Object.entries(events).sort((a,b)=>b[1]-a[1]));
   el('reports').replaceChildren(...d.feedback.map(r=>node('p',[r.createdAt,r.kind,r.crowd,r.accuracy,r.observedCount,r.message].filter(x=>x!=null).join(' · '))));
   el('health').textContent=JSON.stringify(d.health,null,2);
   table(el('scores'),'Forecast scores',['Date','Horizon','Feed MAE','Likely recounts','Inferred MAE','Bias','Inferred coverage','Staff counts','Staff MAE','Staff coverage','Candidate coverage'],
