@@ -1,5 +1,5 @@
 // Included only in the temporary Firebase Hosting channel.
-const S=require('./seasonal'), L=require('./logic'), H=require('./history');
+const S=require('./seasonal'), L=require('./logic'), H=require('./history'), R=require('./recounts');
 let pending, expires=0;
 async function read(view,signal) {
  const r=await fetch('/api/'+view,{signal});
@@ -12,6 +12,10 @@ async function status(){
  const data=await read('status',AbortSignal.timeout(12000));
  const now=new Date(), local=L.parts(now);
  data.date=local.day;
+ data.recounts=R.groupDrops(data.todayHistory||[]);
+ const latest=data.recounts.at(-1);
+ data.lastStaffRecount=latest||null;
+ data.lastInferredRecount=data.lastStaffRecount;
  data.revision=data.todayHistory.at(-1)?.timestamp || null;
  data.schedule={...L.Schedule.schedule(local),date:local.day};
  data.closureNotice=L.Schedule.notice(local);
@@ -27,7 +31,11 @@ async function status(){
 window.KnotPreview=async(view,signal)=>{
  if(view.startsWith('history?date=')){
   const date=view.split('=')[1];
-  if(date<=L.parts(new Date()).day)return read(view,signal);
+  if(date<=L.parts(new Date()).day){
+   const history=await read(view,signal);
+   if(Array.isArray(history.points))history.recounts=R.groupDrops(history.points);
+   return history;
+  }
   const schedule=L.Schedule.schedule(L.parts(new Date(date+'T12:00:00Z')));
   const forecast=S.futureDay(date,trained);
   if(!schedule.hours[1])return {...forecast,ok:true,schedule,closed:true};

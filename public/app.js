@@ -134,7 +134,7 @@ function render(d){
  $('status').style.color=live?color:delayed?'#ffc65c':'#ff6767';
  $('open').textContent=closed?'Outside gym hours':live?'':delayed?'Last reported count':'Count unavailable';
  const movement=live?(d.trend==='rising'?['↑','Count rising']:d.trend==='falling'?['↓','Count falling']:['→','Steady']):null;
- const settling=live&&d.trendPer30==null&&d.lastInferredRecount&&Date.parse(d.sourceUpdated)-Date.parse(d.lastInferredRecount.timestamp)<10*60000;
+ const settling=live&&d.trendPer30==null&&(d.lastStaffRecount||d.lastInferredRecount)&&Date.parse(d.sourceUpdated)-Date.parse((d.lastStaffRecount||d.lastInferredRecount).timestamp)<10*60000;
  $('trend').textContent=settling?'After recount':live&&d.trendPer30==null?'Checking trend':movement?movement[0]+' '+movement[1]:'';
  $('trend').style.color=live?'#fff':'#aaa';
  $('fill').style.width=closed||state==='offline'||!Number.isFinite(d.percent)?'0%':Math.min(100,d.percent)+'%';$('fill').style.background=color;
@@ -142,8 +142,8 @@ function render(d){
  $('updated').textContent=closed?'Check the forecast for another day':d.sourceUpdated&&state!=='offline'?'Updated '+time(d.sourceUpdated)+' ET':'Waiting for a fresh count';
  const change=live?d.reportedChange30:null;
  $('rate').textContent=change&&Number.isFinite(change.change)?(change.change>0?'+':'')+change.change:'—';
- const recountAt=Date.parse(d.lastInferredRecount?.timestamp);
- $('rateNote').textContent=change?(recountAt>Date.parse(change.from)&&recountAt<=Date.parse(change.to)?'Includes a likely recount':'Reported change'):'No recent comparison';
+ const recountAt=Date.parse((d.lastStaffRecount||d.lastInferredRecount)?.timestamp);
+ $('rateNote').textContent=change?(recountAt>Date.parse(change.from)&&recountAt<=Date.parse(change.to)?'Includes a staff recount':'Reported change'):'No recent comparison';
  $('usual').textContent=d.typicalNow==null?'—':d.typicalNow;
  $('usualNote').textContent=live&&Number.isFinite(d.typicalNow)?'':Number.isFinite(d.typicalNow)?'Average reported count':'No past counts';
  const horizon=d.forecast?.horizonMinutes;

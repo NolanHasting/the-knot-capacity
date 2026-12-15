@@ -3,7 +3,7 @@ const L = require('./logic');
 const R = require('./recounts');
 const academic = require('./academic');
 
-const VERSION = 'recount-seasonal-v5';
+const VERSION = 'recount-seasonal-v6';
 const MIN = 60000, DAY = 86400000, HISTORY = 90;
 const HORIZONS = [0, 15, 30, 60, 120, 240, 480];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -20,15 +20,15 @@ function anchorPoints(doc) {
   if (!doc?.date) return [];
   const staff = (doc.staff || []).filter(p => p.source === 'staff' && Number.isInteger(p.count) &&
     p.count >= 0 && p.count <= 1000 && L.allowed(p.timestamp) && L.parts(new Date(p.timestamp)).day === doc.date);
-  // A signed-in observation replaces any nearby inferred labels, including
-  // when the staff count rose. Grouped drops each contribute one ending count.
-  const inferred = R.groupDrops(doc.points || []).filter(p => p.count >= 0 &&
+  // A signed-in observation replaces an exact timestamp duplicate, including
+  // when the staff count rose. Each valid drop contributes its ending count.
+  const drops = R.groupDrops(doc.points || []).filter(p => p.count >= 0 &&
     L.parts(new Date(p.timestamp)).day === doc.date &&
-    !staff.some(s => Math.abs(Date.parse(s.timestamp) - Date.parse(p.timestamp)) <= 7.5 * MIN));
-  return [...inferred, ...staff].map(p => {
+    !staff.some(s => Math.abs(Date.parse(s.timestamp) - Date.parse(p.timestamp)) === 0));
+  return [...drops, ...staff].map(p => {
     const local = L.parts(new Date(p.timestamp));
     return {date:doc.date, weekday:local.dow, minute:minuteOf(local), timestamp:p.timestamp,
-      count:p.count, verified:p.source === 'staff'};
+      count:p.count, verified:true};
   }).sort((a,b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
@@ -38,12 +38,12 @@ function prepare(doc) {
   const points = (doc.points || []).filter(r => Number.isFinite(r.count) && r.count >= 0 &&
     L.allowed(r.timestamp) && L.parts(new Date(r.timestamp)).day === date)
     .map(r => ({...r, ms:Date.parse(r.timestamp)})).sort((a,b) => a.ms-b.ms);
-  const labels = anchorPoints({...doc, points});
+  const labels = anchorPoints(doc);
   return {date, open, close, dow:local.dow, period:academic.period(date), points, labels, staff:doc.staff || []};
 }
 
 // A day can contribute at most one interpolated value per quarter hour.
-// Nearby verified counts have four times the weight of inferred corrections.
+// All confirmed recounts have equal provenance weight.
 function atMinute(day, m) {
   if (m < day.open || m >= day.close) return null;
   let left, right;
@@ -58,8 +58,7 @@ function atMinute(day, m) {
   if (distance > 60 && gap > 150) return null;
   const mix = gap > 0 && gap <= 150 ? (m-left.minute)/gap : null;
   const count = mix === null ? nearest.count : left.count*(1-mix) + right.count*mix;
-  const trust = mix === null ? Number(nearest.verified) : (1-mix)*left.verified + mix*right.verified;
-  return {count, weight:(1 + 3*trust)*Math.exp(-0.5*(distance/45)**2)};
+  return {count, weight:Math.exp(-0.5*(distance/45)**2)};
 }
 
 function makeProfiles(days, asOf, targetPeriod, onlyDow) {
@@ -121,18 +120,19 @@ function profile(model, p) {
 function context(points, now, staff=[]) {
   const end = +now;
   let last, reset, gains30=0, gains90=0;
+  const drop=R.groupDrops(points.filter(p => Date.parse(p.timestamp)<=end)).at(-1);
+  if(drop) reset={ms:Date.parse(drop.timestamp),count:drop.count};
   for (const p of points) {
     const ms = p.ms ?? Date.parse(p.timestamp);
     if (ms>end) break;
     if (!Number.isFinite(ms) || !Number.isFinite(p.count)) continue;
     if (last && ms-last.ms <= 10*MIN) {
       const delta=p.count-last.count;
-      if (delta<0) reset={ms, count:p.count};
-      else {
+      if (delta>=0) {
         if (ms>end-30*MIN) gains30+=delta;
         if (ms>end-90*MIN) gains90+=delta;
       }
-    } else reset=null;
+    }
     last={ms, count:p.count};
   }
   if (!last) return null;
@@ -151,7 +151,7 @@ function context(points, now, staff=[]) {
     return ms<=staffAt ? p.count : n;
   }, last.count) : null;
   const count = verified ? Math.max(0, staffCount + last.count-reportedAtHeadcount) : last.count;
-  return {count, age:since ? (end-since)/MIN : null, verified, gains30, gains90,
+  return {count, age:since ? (end-since)/MIN : null, verified:verified||!!reset, direct:verified, gains30, gains90,
     anchor:verified ? staffCount : reset?.count ?? 0};
 }
 
@@ -175,7 +175,7 @@ function solve(rows, asOf) {
   const n=rows[0].x.length;
   const matrix=Array.from({length:n},(_,i)=>Array.from({length:n+1},(_,j)=>i===j ? 12 : 0));
   for (const r of rows) {
-    const w=(r.verified?4:1)*Math.pow(.5,(dayNumber(asOf)-dayNumber(r.day))/35);
+    const w=Math.pow(.5,(dayNumber(asOf)-dayNumber(r.day))/35);
     for (let i=0;i<n;i++) {
       for (let j=0;j<n;j++) matrix[i][j]+=w*r.x[i]*r.x[j];
       matrix[i][n]+=w*r.x[i]*clamp(r.actual-r.prior,-50,50);
@@ -215,11 +215,10 @@ function fitIntervals(rows, now) {
   const horizons = {};
   for (const h of [...HORIZONS,'future']) {
     const errors = rows.filter(r=>r.h===h && Number.isFinite(r.error));
-    const direct = errors.filter(r=>r.verified);
     const supported = a=>a.length>=25 && new Set(a.map(r=>r.day)).size>=4;
-    const subset = supported(direct) ? direct : errors;
+    const subset = errors;
     horizons[h]={samples:subset.length, days:new Set(subset.map(r=>r.day)).size,
-      staff:direct.length, basis:subset===direct?'staff':'recounts',
+      staff:subset.length, basis:'recounts',
       p80:supported(subset) ? quantile(subset.map(r=>Math.abs(r.error)),.8) : null};
   }
   return {version:VERSION,updatedAt:now.toISOString(),horizons};

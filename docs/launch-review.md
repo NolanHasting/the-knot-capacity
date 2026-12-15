@@ -4,7 +4,7 @@ December 14, 2026 · [Review on GitHub](https://github.com/NolanHasting/the-knot
 
 ## What the comparison shows
 
-We replayed 30,268 public readings from November 10 through December 13, 2026. There were 33 dates with readings, including a partial first day, and 373 likely recounts. The public API did not supply independent staff-entered counts. The following measurements describe errors at inferred corrections. A busy hour with several corrections contributes more observations than a quiet hour with none.
+We replayed 30,268 public readings from November 10 through December 13, 2026. There were 33 dates with readings, including a partial first day, and 373 grouped targets under the previous labeling method. The public API did not supply independent staff-entered counts. The following measurements describe errors at inferred corrections. A busy hour with several corrections contributes more observations than a quiet hour with none.
 
 Each day’s fit and interval widths use only earlier dates. The evaluation starts at the last scan available at or before the issue time, with a two-minute tolerance. It compares with the ending count of a later recount. The most recent seven dates, December 7–13, include finals and the first weekend of winter break. These figures come from a chronological replay with daily retraining. Live performance will be scored separately after deployment.
 
@@ -17,7 +17,7 @@ Each day’s fit and interval widths use only earlier dates. The evaluation star
 | 4 hours | 55 | 19.82 | 19.05 | 13.29 | +0.13 | 76% |
 | 8 hours | 38 | 21.71 | 14.47 | 14.71 | −1.50 | 68% |
 
-The three model columns give mean absolute error in people. Bias is prediction minus the inferred count. The one-hour error was 51% lower. In the earlier replay period v5 also improved one-hour error from 15.68 to 9.34. Eight-hour error improved in the earlier period but worsened on the last seven days. Eight-hour ranges missed more often than the 80% target. Avoid a guaranteed accuracy or coverage claim. Staff entries are the strongest test of true occupancy, especially on quiet mornings and days with missing upward corrections.
+The three model columns give mean absolute error in people. Bias is prediction minus the previous replay target. The one-hour error was 51% lower. In the earlier replay period v5 also improved one-hour error from 15.68 to 9.34. Eight-hour error improved in the earlier period but worsened on the last seven days. Eight-hour ranges missed more often than the 80% target. Avoid a guaranteed accuracy or coverage claim. Staff entries are the strongest test of true occupancy, especially on quiet mornings and days with missing upward corrections.
 
 The partial December 14 readings were excluded. No January 2027 outcomes exist in this sample. The student return is modeled from term-time history, with a transition from January 4 to 10. Review the first two teaching weeks, especially the weekday evening peak. Compare staff-only bias, sample counts, error and coverage by lead time. Reassess long-range width from those results before narrowing the band.
 
@@ -35,7 +35,7 @@ node scripts/replay.js /path/to/history "$previous/functions" 2026-12-14
 
 The earlier interface repeated the same heavy outline on the count, four summary boxes and the timeline. On a phone a visitor had to scroll through all five boxes to find the graph. The largest usability risk was the ambiguity between reported, inferred and predicted counts.
 
-- The reported count now stays beside the estimate and latest likely recount, with a short explanation. The chart uses the full scheduled day. Its live line, dashed forecast and shaded range share an axis. Keyboard, touch and mouse users can inspect individual times.
+- The reported count now stays beside the estimate and latest staff recount, with a short explanation. The chart uses the full scheduled day. Its live line, dashed forecast and shaded range share an axis. Keyboard, touch and mouse users can inspect individual times.
 - The planner shares the selected date with the chart. Selecting a session highlights its full span. An above-limit fallback is labeled. Weekly averages show numeric values, sample support on selection and different markings for closed and missing cells.
 - The display keeps the original climbing mark, dark background and green status cue. A contour pattern, simpler borders, stronger type hierarchy and a shared widget guide give the tracker a more consistent identity.
 - The page title, visible answers, canonical URL, social card and structured data describe an independent Gainesville tracker. A static link preview avoids advertising a stale number. Search visibility and user comprehension still need real post-launch measurement.
@@ -62,3 +62,5 @@ Suggested copy
 > Heading to The Knot? Check the latest count, see how the evening looks and find a quieter time to climb. Built for Gainesville climbers. Independent of the gym.
 
 [Official gym schedule](https://climbtheknot.com/closures/) · [UF academic calendar](https://catalog.ufl.edu/UGRD/dates-deadlines/2026-2027/)
+
+The prior backtest figures above are historical only. The updated review branch treats each valid within-session raw feed decrease as a confirmed staff recount and gives direct observations the same weight. See the latest replay output before quoting new accuracy.

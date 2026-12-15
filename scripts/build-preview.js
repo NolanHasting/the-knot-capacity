@@ -32,7 +32,7 @@ async function build() {
  await Promise.all([load(),load(),load()]);
  const trained=S.train(days,now);
  if(trained.days<3||trained.recounts<6)throw Error('Insufficient history for model preview');
- console.log('Public preview trained on '+trained.days+' days, '+trained.recounts+' inferred recounts through '+days.map(d=>d.date).sort().at(-1));
+ console.log('Public preview trained on '+trained.days+' days, '+trained.recounts+' staff recounts through '+days.map(d=>d.date).sort().at(-1));
  // Only pure model modules and aggregate fits. Never bundle server initialization,
  // admin data, raw scans, environment variables or service credentials.
  const files=['schedule','logic','academic','recounts','seasonal','history'];

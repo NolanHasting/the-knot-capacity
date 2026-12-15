@@ -58,7 +58,7 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
   const weekly=savedWeekly?.scheduleVersion===L.Schedule.VERSION?savedWeekly:{total:0,started:now.toISOString()};
   const oldRecent=(old.recent||[]).filter(x=>now-Date.parse(x.timestamp)<50*60000&&L.allowed(x.timestamp));
   const rate=L.slope(oldRecent,now,count),direction=L.trend(rate,true);
-  const priorPoint=oldRecent.length?oldRecent[oldRecent.length-1]:null;
+  const priorPoint=(day.points||[]).at(-1)||oldRecent.at(-1)||null;
   const correction=R.update(old.scheduleVersion===L.Schedule.VERSION?old.recountModel||{}:{},priorPoint,count,now);
   const nextWeekly=L.addWeekly(weekly,p,count);
   const model=modelSnap.exists?modelSnap.data():null;
@@ -73,7 +73,7 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
    trendPer30:rate,forecast:projection,updated:now.toISOString(),sourceUpdated:now.toISOString(),
    lastLogged:now.toISOString(),lastMinuteId:minuteId,recent:[...oldRecent,sample].slice(-50),
    recountModel:correction.state,estimatedNow:trained?projection.estimatedStart:correction.estimatedNow,
-   estimateBasis:trained?(ctx.verified?'staff_adjusted':'recount_adjusted'):correction.estimateBasis,
+   estimateBasis:trained?(ctx.direct?'staff_adjusted':'recount_adjusted'):correction.estimateBasis,
    estimateAgeMinutes:trained?ctx.age:correction.estimateAgeMinutes,
    isPossibleRecount:correction.isReset,lastRecountCandidateAt:correction.event?now.toISOString():old.lastRecountCandidateAt||null,error:null};
   tx.set(dayRef,{date:p.day,points:updatedPoints,updated:now.toISOString()});
@@ -85,7 +85,7 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
    if(frozen)tx.set(db.collection('forecastSnapshots').doc(minuteId),frozen);
   }
   if(correction.event){
-   // Stable episode ID: subsequent downward steps replace the same event.
+   // Stable recount ID for this decrease.
    const id=p.day+'_'+Date.parse(correction.event.startTimestamp);
    tx.set(db.collection('recountEvents').doc(id),correction.event);
   }
@@ -153,7 +153,8 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
    response.recounts=R.groupDrops(response.todayHistory||[]);
    last=response.recounts.at(-1);
   }
-  response.lastInferredRecount=last?{count:last.count,timestamp:last.timestamp,verified:false}:null;
+  response.lastStaffRecount=last?{count:last.count,timestamp:last.timestamp,verified:true}:null;
+  response.lastInferredRecount=response.lastStaffRecount; // legacy clients
   response.occupancyEstimate=occupancyEstimate(status,last,runtime.state,now,response.typicalNow);
   // Preserve legacy fields for existing widgets; new UI uses the explicit estimate.
   if(runtime.state==='live'&&Number.isFinite(response.count))Object.assign(response,L.crowd(response.count,true));
@@ -238,18 +239,15 @@ exports.scoreOccupancyForecasts=onSchedule({schedule:'15 2 * * *',timeZone:L.TZ,
  const yesterday=new Date(today+'T12:00:00Z');
  yesterday.setUTCDate(yesterday.getUTCDate()-1);
  const date=yesterday.toISOString().slice(0,10);
- const [raw,snaps,events,priorResiduals,staff]=await Promise.all([
+ const [raw,snaps,priorResiduals,staff]=await Promise.all([
   db.collection('days').doc(date).get(),
   db.collection('forecastSnapshots').where('date','==',date).get(),
-  db.collection('recountEvents').orderBy(FieldPath.documentId()).startAt(date+'_').endAt(date+'_\uf8ff').get(),
   db.collection('forecastResiduals').orderBy(FieldPath.documentId(),'desc').startAfter(date).limit(29).get(),
   db.collection('staffHeadcounts').doc(date).get()
  ]);
- // The event range above is UTC-based. A dated document prefix is more robust
- // around DST and local-day boundaries; filter by local date as a safeguard.
  const snapshots=snaps.docs.map(x=>x.data()).sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
- const recounts=events.docs.map(x=>x.data()).filter(x=>L.parts(new Date(x.timestamp)).day===date);
  const points=raw.exists?raw.data().points||[]:[];
+ const recounts=R.groupDrops(points);
  const versions=[...new Set(snapshots.map(s=>s.modelVersion||'v3-recount-provisional'))];
  const scores=Object.fromEntries(versions.map(v=>[v,A.scoreDay(points,snapshots,recounts,v,staff.data()?.points||[])]));
  const active=snapshots.at(-1)?.modelVersion||'v3-recount-provisional';

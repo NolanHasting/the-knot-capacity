@@ -35,7 +35,7 @@ The latest **reported count** comes directly from the gym. Check-ins raise the t
 - Live estimates combine the time since a correction, increases over the last 30 and 90 minutes, the most recent headcount, the current counter and the expected crowd for that time. A recent signed-in staff entry can correct the estimate in either direction. Backdated entries never become live inputs before the time they were entered.
 - For each horizon, ridge regression learns adjustments to the historical curve with a decaying live offset. The chart begins at the observed count and reaches zero at scheduled closing. The planner excludes the last hour to avoid suggesting an artificial dip. A future date uses its own weekday, academic period and gym schedule.
 - Forecast ranges use the 80th percentile of absolute errors in day-by-day replay when there are at least 25 outcomes on four dates at a horizon. They use only staff labels once those meet the same threshold. Before then, they use pooled recounts or a provisional fallback. Ranges between measured horizons are interpolated. Beyond eight hours the width is extrapolated.
-- [Daily scoring](functions/analytics.js) compares saved forecasts with later source readings, inferred recounts and staff headcounts in separate columns. The private dashboard shows the numbers of labels, errors, coverage and model health.
+- [Daily scoring](functions/analytics.js) compares saved forecasts with later source readings, one combined confirmed staff-recount population. The private dashboard shows the numbers of labels, errors, coverage and model health.
 
 ### Launch review, December 14, 2026
 

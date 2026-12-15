@@ -9,7 +9,7 @@
   const stamp=Date.parse(d?.sourceUpdated||''),age=now-stamp;
   const live=d?.dataState==='live'&&finite(d.count)&&finite(stamp)&&age>=-MIN&&age<=4*MIN;
 
-  const last=d?.lastInferredRecount,t=Date.parse(last?.timestamp||'');
+  const last=(d?.lastStaffRecount||d?.lastInferredRecount),t=Date.parse(last?.timestamp||'');
   const recount=live&&finite(last?.count)&&finite(t)&&t<=stamp&&parts(t).date===parts(stamp).date?last:null;
   const supplied=d?.occupancyEstimate;
   let estimate=null;

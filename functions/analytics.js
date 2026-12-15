@@ -54,9 +54,10 @@ function matchObservation(readings,target,tolerance=5){
 }
 function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffHeadcounts=[]){
  const rows=[...(readings||[])].filter(x=>L.allowed(x.timestamp)).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
- // Keep confirmed staff labels and inferred corrections in separate groups.
+ // Combine feed drops and direct staff entries in one scoring population.
  const allDrops=(recountEvents||[]).filter(e=>e.drop>0&&L.allowed(e.timestamp));
- const confirmed=staffHeadcounts.filter(x=>x.source==='staff'&&Number.isInteger(x.count)&&x.count>=0&&L.allowed(x.timestamp));
+ const direct=staffHeadcounts.filter(x=>x.source==='staff'&&Number.isInteger(x.count)&&x.count>=0&&L.allowed(x.timestamp));
+ const confirmed=[...new Map([...allDrops,...direct].map(p=>[Date.parse(p.timestamp),p])).values()];
  const groups={};
  for(const n of SNAPSHOT_MINUTES)groups[n]={sourceErrors:[],baselineErrors:[],recountErrors:[],recountSignedErrors:[],recountBandHits:0,recountBands:0,recountStrongSamples:0,recountStrongErrors:[],staffErrors:[],staffBandHits:0,staffBands:0,bands:0,bandHits:0};
  const model=requestedModel||snapshots?.at(-1)?.modelVersion||'v3-recount-provisional';
@@ -86,12 +87,12 @@ function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffH
      if(staff.count>=f.low&&staff.count<=f.high)g.staffBandHits++;
     }
    }
-   const weak=staff?null:matchObservation(allDrops,target,7.5);
+   const weak=staff;
    if(weak&&Number.isFinite(weak.count)){
     const residual=weak.count-f.predicted;
     g.recountErrors.push(Math.abs(residual));
     g.recountSignedErrors.push(residual);
-    if(weak.count>0&&weak.drop>=5){
+    if(Number.isFinite(weak.count)){
      g.recountStrongSamples++;
      g.recountStrongErrors.push(Math.abs(residual));
     }
@@ -113,7 +114,7 @@ function scoreDay(readings,snapshots,recountEvents=[],requestedModel=null,staffH
    staffSamples:g.staffErrors.length,staffMAE:avg(g.staffErrors.map(Math.abs)),staffBias:avg(g.staffErrors.map(n=>-n)),
    staffCoverage:g.staffBands?round(100*g.staffBandHits/g.staffBands):null,
    illustrativeBandCoverage:g.bands?round(100*g.bandHits/g.bands):null}];
- })),residuals:Object.fromEntries(SNAPSHOT_MINUTES.map(n=>[n,groups[n].recountSignedErrors])),explanation:'Source error measures reported counts, not verified occupancy; candidate recount errors are weak labels.'};
+ })),residuals:Object.fromEntries(SNAPSHOT_MINUTES.map(n=>[n,groups[n].recountSignedErrors])),explanation:'Source error measures reported counts, not verified occupancy; recount errors use confirmed staff counts from the feed and direct entries.'};
 }
 function validateRecountRanges(records,model){
  const days=records.filter(row=>row.model===model).sort((a,b)=>a.date.localeCompare(b.date));

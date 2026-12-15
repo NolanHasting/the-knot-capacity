@@ -52,11 +52,11 @@ async function start(){
   table(actions,'Feature use',['Action','Events'],Object.entries(events).sort((a,b)=>b[1]-a[1]));
   el('reports').replaceChildren(...d.feedback.map(r=>node('p',[r.createdAt,r.kind,r.crowd,r.accuracy,r.observedCount,r.message].filter(x=>x!=null).join(' · '))));
   el('health').textContent=JSON.stringify(d.health,null,2);
-  table(el('scores'),'Forecast scores',['Date','Horizon','Feed MAE','Likely recounts','Inferred MAE','Bias','Inferred coverage','Staff counts','Staff MAE','Staff coverage','Candidate coverage'],
+  table(el('scores'),'Forecast scores',['Date','Horizon','Feed MAE','Staff recounts','Recount MAE','Bias','Recount coverage','Shadow range coverage'],
    d.scores.flatMap(s=>[15,30,60,120,240,480].filter(h=>s.horizons?.[h]).map(h=>{
     const metrics=s.horizons[h],coverage=s.shadowRanges?.[h]?.coverage;
     return [s.date,h+' min',metrics.sourceMAE,metrics.candidateRecountSamples,metrics.candidateRecountMAE,metrics.candidateRecountBias,
-     metrics.candidateRecountCoverage==null?'—':metrics.candidateRecountCoverage+'%',metrics.staffSamples,metrics.staffMAE,metrics.staffCoverage==null?'—':metrics.staffCoverage+'%',coverage==null?'—':coverage+'%'];
+     metrics.candidateRecountCoverage==null?'—':metrics.candidateRecountCoverage+'%',coverage==null?'—':coverage+'%'];
    })));
   el('adminData').hidden=false;status('Signed in.');
  }catch(e){if(auth.currentUser===user)status(e.message);}});

@@ -12,7 +12,7 @@ function bindChartPoints(chart, detail, scrubber, label) {
  function show(i,manual=true) {
   const p=points[i];
   if(!p)return;
-  const kind=p.close?'scheduled close':p.kind==='forecast'?'forecast':p.kind==='now'?'reported now':p.recount?'likely recount':'reported';
+  const kind=p.close?'scheduled close':p.kind==='forecast'?'forecast':p.kind==='now'?'reported now':p.recount?'staff recount':'reported';
   const info=clock(p.m)+' · '+(p.close?'':p.count+' ')+kind+
    (p.kind==='forecast'&&!p.close&&Number.isFinite(p.low)&&Number.isFinite(p.high)?' · '+p.low+'–'+p.high:'');
   if(manual){picked=p.m;session.setAttribute('visibility','hidden');}
