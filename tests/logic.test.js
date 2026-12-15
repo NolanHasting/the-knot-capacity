@@ -60,6 +60,7 @@ const corrected=[
 ];
 const correctedRate=L.slope(corrected,new Date('2026-11-10T14:30:00Z'),67);
 assert.ok(correctedRate>0);
+assert.equal(L.slope(observed,date,15),null,'A correction resets the trend even across a longer interval');
 const H=require('../functions/history');
 assert.equal(H.dateOnly('2026-11-10'),true);
 assert.equal(H.dateOnly('2026-02-30'),false);

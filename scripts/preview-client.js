@@ -39,7 +39,7 @@ window.KnotPreview=async(view,signal)=>{
   const schedule=L.Schedule.schedule(L.parts(new Date(date+'T12:00:00Z')));
   const forecast=S.futureDay(date,trained);
   if(!schedule.hours[1])return {...forecast,ok:true,schedule,closed:true};
-  const result=forecast.points.some(v=>v.count===null)?H.fillForecastGaps(forecast,await read(view,signal)):forecast;
+  const result=!forecast.points.length||forecast.points.some(v=>v.count===null)?H.fillForecastGaps(forecast,await read(view,signal)):forecast;
   return {...result,ok:true,schedule};
  }
  if(!pending || Date.now()>=expires){

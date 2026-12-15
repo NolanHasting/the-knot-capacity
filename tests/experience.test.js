@@ -63,6 +63,9 @@ const taperAt=Date.parse('2026-11-17T02:00:00Z'); // Monday, 9 PM Eastern
 const taper=withPoints(taperAt,Array.from({length:9},(_,i)=>[i*15,i<4?50:Math.max(0,50-(i-4)*13)]),'v3-recount-provisional');
 assert.equal(M.quieterLater(taper,taperAt).state,'no_window');
 assert.deepEqual(M.thresholdWindows(taper,taperAt,{duration:60}),[]);
+const seasonal={...taper,forecast:{...taper.forecast,modelVersion:require('../functions/seasonal').VERSION}};
+assert.equal(M.thresholdWindows(seasonal,taperAt,{duration:60}).at(-1).end,22*60);
+assert.equal(M.liveContext(d,now+3*60000+1).live,false);
 const dense=withPoints(now,Array.from({length:49},(_,i)=>[i*15,20]));
 const matches=M.pickWindows(M.thresholdWindows(dense,now,{duration:90}),25);
 assert.equal(matches.length,3);

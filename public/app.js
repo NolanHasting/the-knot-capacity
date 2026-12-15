@@ -88,7 +88,6 @@ $('heatmap').addEventListener('keydown',event=>{
  const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
  if(!cell||!move)return;
  event.preventDefault();
-
  const [day,hour]=cell.dataset.key.split('-').map(Number);
  $('heatmap').querySelector('[data-key="'+(day+move[0])+'-'+(hour+move[1])+'"]')?.focus();
 });

@@ -7,7 +7,7 @@
  const close=d=>d===0||d===6?1320:1380,finite=Number.isFinite;
  function liveContext(d,now=Date.now()){
   const stamp=Date.parse(d?.sourceUpdated||''),age=now-stamp;
-  const live=d?.dataState==='live'&&finite(d.count)&&finite(stamp)&&age>=-MIN&&age<=4*MIN;
+  const live=d?.dataState==='live'&&finite(d.count)&&finite(stamp)&&age>=-MIN&&age<=3*MIN;
 
   const last=(d?.lastStaffRecount||d?.lastInferredRecount),t=Date.parse(last?.timestamp||'');
   const recount=live&&finite(last?.count)&&finite(t)&&t<=stamp&&parts(t).date===parts(stamp).date?last:null;
@@ -91,9 +91,8 @@
   return {average:area/(end-start),peak,high};
  }
  function untaperedEnd(d,dow){
-  // The provisional forecast tapers over 75 minutes. V4 tapers over 45.
-  // Keep a full hour away from close even when V4 is active.
-  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-(/^recount-seasonal-v[45]$/.test(d.forecast?.modelVersion)?60:75);
+  // Leave at least an hour before closing. The fallback model tapers for 75 minutes.
+  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-(/^recount-seasonal-v[4-7]$/.test(d.forecast?.modelVersion)?60:75);
  }
  function quieterLater(d,now=Date.now()){
   if(d?.dataState==='closed')return {state:'closed'};

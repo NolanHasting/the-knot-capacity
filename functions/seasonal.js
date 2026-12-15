@@ -175,7 +175,8 @@ function solve(rows, asOf) {
   if (rows.length<25 || new Set(rows.map(r=>r.day)).size<4) return null;
   const n=rows[0].x.length;
   // Shrink noisier multi-hour adjustments toward the seasonal prior.
-  const matrix=Array.from({length:n},(_,i)=>Array.from({length:n+1},(_,j)=>i===j ? 12*Math.max(1,rows[0].h/60) : 0));
+  const penalty=12*Math.max(1,rows[0].h/60);
+  const matrix=Array.from({length:n},(_,i)=>Array.from({length:n+1},(_,j)=>i===j ? penalty : 0));
   for (const r of rows) {
     const w=Math.pow(.5,(dayNumber(asOf)-dayNumber(r.day))/35);
     for (let i=0;i<n;i++) {
