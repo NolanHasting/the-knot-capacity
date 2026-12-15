@@ -58,6 +58,13 @@ const synthetic=Array.from({length:10},(_,i)=>{
 });
 const fitted=S.train(synthetic,at('10:00'));
 assert.equal(fitted.calibration.horizons[15].basis,'recounts');
+assert.equal(fitted.directStaff,60);
+assert.equal(S.train([{date,points}],new Date('2026-12-15T12:00Z')).directStaff,0);
+assert(Number.isFinite(fitted.futureBias)&&Math.abs(fitted.futureBias)<=10);
+const allDrops=require('../functions/recounts').groupDrops(points);
+for(const origin of [at('10:00'),at('10:01'),at('10:04')]){
+ assert.deepEqual(S.context(points,origin,[direct],allDrops),S.context(points.filter(p=>Date.parse(p.timestamp)<=+origin),origin,[direct]));
+}
 assert.ok(fitted.weights[15].every(Number.isFinite));
 const before=S.train(synthetic.slice(0,8),at('10:00'));
 const after=S.train([...synthetic.slice(0,8),{date,staff:[direct]}],at('10:00'));

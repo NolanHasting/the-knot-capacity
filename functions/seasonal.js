@@ -3,7 +3,7 @@ const L = require('./logic');
 const R = require('./recounts');
 const academic = require('./academic');
 
-const VERSION = 'recount-seasonal-v6';
+const VERSION = 'recount-seasonal-v7';
 const MIN = 60000, DAY = 86400000, HISTORY = 90;
 const HORIZONS = [0, 15, 30, 60, 120, 240, 480];
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -16,30 +16,31 @@ const quantile = (values, q) => {
   return sorted[clamp(Math.ceil(q * (sorted.length + 1)) - 1, 0, sorted.length - 1)] ?? null;
 };
 
-function anchorPoints(doc) {
+function anchorPoints(doc, events) {
   if (!doc?.date) return [];
   const staff = (doc.staff || []).filter(p => p.source === 'staff' && Number.isInteger(p.count) &&
     p.count >= 0 && p.count <= 1000 && L.allowed(p.timestamp) && L.parts(new Date(p.timestamp)).day === doc.date);
   // A signed-in observation replaces an exact timestamp duplicate, including
   // when the staff count rose. Each valid drop contributes its ending count.
-  const drops = R.groupDrops(doc.points || []).filter(p => p.count >= 0 &&
+  const drops = (events || R.groupDrops(doc.points || [])).filter(p => p.count >= 0 &&
     L.parts(new Date(p.timestamp)).day === doc.date &&
     !staff.some(s => Math.abs(Date.parse(s.timestamp) - Date.parse(p.timestamp)) === 0));
   return [...drops, ...staff].map(p => {
     const local = L.parts(new Date(p.timestamp));
     return {date:doc.date, weekday:local.dow, minute:minuteOf(local), timestamp:p.timestamp,
-      count:p.count, verified:true};
+      count:p.count, verified:true, direct:p.source==='staff'};
   }).sort((a,b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
 function prepare(doc) {
   const date = doc.date, local = dateParts(date);
   const [open, close] = L.hoursFor(local).map(h => 60*h);
-  const points = (doc.points || []).filter(r => Number.isFinite(r.count) && r.count >= 0 &&
-    L.allowed(r.timestamp) && L.parts(new Date(r.timestamp)).day === date)
+  // Compute decreases once. The as-of lookup in context still excludes future events.
+  const drops = R.groupDrops(doc.points || []);
+  const points = (doc.points || []).filter(r => R.valid(r) && L.parts(new Date(r.timestamp)).day === date)
     .map(r => ({...r, ms:Date.parse(r.timestamp)})).sort((a,b) => a.ms-b.ms);
-  const labels = anchorPoints(doc);
-  return {date, open, close, dow:local.dow, period:academic.period(date), points, labels, staff:doc.staff || []};
+  const labels = anchorPoints(doc,drops);
+  return {date, open, close, dow:local.dow, period:academic.period(date), points, labels, drops, staff:doc.staff || []};
 }
 
 // A day can contribute at most one interpolated value per quarter hour.
@@ -117,10 +118,10 @@ function profile(model, p) {
 
 // Only data available at the issuance time. Count increases are a proxy for
 // arrivals. Gaps in collection cannot be interpreted as measured check-ins.
-function context(points, now, staff=[]) {
+function context(points, now, staff=[], preparedDrops) {
   const end = +now;
   let last, reset, gains30=0, gains90=0;
-  const drop=R.groupDrops(points.filter(p => Date.parse(p.timestamp)<=end)).at(-1);
+  const drop=(preparedDrops || R.groupDrops(points)).findLast(p=>Date.parse(p.timestamp)<=end);
   if(drop) reset={ms:Date.parse(drop.timestamp),count:drop.count};
   for (const p of points) {
     const ms = p.ms ?? Date.parse(p.timestamp);
@@ -173,7 +174,8 @@ function design(ctx, start, target, local, h, remaining) {
 function solve(rows, asOf) {
   if (rows.length<25 || new Set(rows.map(r=>r.day)).size<4) return null;
   const n=rows[0].x.length;
-  const matrix=Array.from({length:n},(_,i)=>Array.from({length:n+1},(_,j)=>i===j ? 12 : 0));
+  // Shrink noisier multi-hour adjustments toward the seasonal prior.
+  const matrix=Array.from({length:n},(_,i)=>Array.from({length:n+1},(_,j)=>i===j ? 12*Math.max(1,rows[0].h/60) : 0));
   for (const r of rows) {
     const w=Math.pow(.5,(dayNumber(asOf)-dayNumber(r.day))/35);
     for (let i=0;i<n;i++) {
@@ -245,8 +247,12 @@ function fit(days, rows, now, onlyDow) {
   const calendar={break:makeProfiles(days,asOf,'break',onlyDow),exams:makeProfiles(days,asOf,'exams',onlyDow)};
   const weights=Object.fromEntries(HORIZONS.map(h=>[h,solve(rows.filter(r=>r.h===h),asOf)]));
   const labels=days.flatMap(d=>d.labels);
-  return {version:VERSION,trainedAt:now.toISOString(),days:days.filter(d=>d.labels.length).length,
-    recounts:labels.length, staff:labels.filter(a=>a.verified).length, profiles,calendar,weights};
+  // Calibrate the future-day profile on earlier, out-of-sample errors only.
+  const errors=rows.filter(r=>r.h==='future');
+  const futureBias=errors.length>=25 && new Set(errors.map(r=>r.day)).size>=4 ?
+    clamp(quantile(errors.map(r=>r.rawError),.5),-10,10)*errors.length/(errors.length+50) : 0;
+  return {version:VERSION,futureBias,trainedAt:now.toISOString(),days:days.filter(d=>d.labels.length).length,
+    recounts:labels.length, staff:labels.filter(a=>a.verified).length, directStaff:labels.filter(a=>a.direct).length, profiles,calendar,weights};
 }
 function features(model, local, ctx, h) {
   const m=minuteOf(local)+h;
@@ -254,9 +260,9 @@ function features(model, local, ctx, h) {
   const start=profile(model,local);
   return design(ctx,start?.count,target?.count,local,h,L.remainingMinutes(local));
 }
-function forecastDaySlot(slot, remaining) {
+function forecastDaySlot(slot, remaining, futureBias=0) {
   if (!slot?.days) return null;
-  return Math.max(0,Math.round(slot.count*clamp(remaining/30,0,1)));
+  return Math.max(0,Math.round((slot.count-futureBias)*clamp(remaining/30,0,1)));
 }
 
 // Replay from the actual scan available h minutes before each later label.
@@ -277,9 +283,9 @@ function train(docs, now=new Date(), observe) {
     for (const label of d.labels) {
       const actual=label.count, verified=label.verified, ms=Date.parse(label.timestamp);
       const slot=profile(model,L.parts(new Date(ms)));
-      const dayEstimate=forecastDaySlot(slot,d.close-label.minute);
+      const dayEstimate=forecastDaySlot(slot,d.close-label.minute,model.futureBias);
       if (ready && Number.isFinite(dayEstimate)) {
-        rows.push({day:d.date,h:'future',verified,error:dayEstimate-actual});
+        rows.push({day:d.date,h:'future',verified,rawError:forecastDaySlot(slot,d.close-label.minute)-actual,error:dayEstimate-actual});
         observe?.({day:d.date,h:'future',label,predicted:dayEstimate,calibration});
       }
       for (const h of HORIZONS) {
@@ -288,7 +294,7 @@ function train(docs, now=new Date(), observe) {
         const origin=d.points.findLast(p=>p.ms<=cutoff);
         if (!origin || cutoff-origin.ms>2*MIN) continue;
         const when=new Date(origin.ms), local=L.parts(when);
-        const ctx=context(d.points,when,d.staff);
+        const ctx=context(d.points,when,d.staff,d.drops);
         const row=features(model,local,ctx,h);
         const predicted=predict(row,model.weights,ctx,h,L.remainingMinutes(local));
         rows.push({...row,day:d.date,h,actual,verified,error:ready ? predicted-actual : null});
@@ -329,7 +335,7 @@ function futureDay(date,model) {
   const points=[];
   for (let m=open;m<close;m+=15) {
     const slot=profile(model,{...local,hour:Math.floor(m/60),minute:m%60});
-    const count=forecastDaySlot(slot,close-m);
+    const count=forecastDaySlot(slot,close-m,model.futureBias);
     const width=model.calibration?.horizons?.future?.p80 ?? Math.max(12,slot?.spread || 0);
     points.push({minute:m,count,low:count===null?null:Math.max(0,count-width),
       high:count===null?null:count+width,days:slot?.days || 0});

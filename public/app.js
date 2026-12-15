@@ -16,9 +16,9 @@ async function readView(view,signal){
  return result;
 }
 const HEAT_COLORS=[
- '#243e33','#315442','#416945','#53724b',
- '#8fa954','#b0c65f','#d9ce67','#f1ba62',
- '#eda058','#f8895c','#fa755e','#ff695f'
+ '#123f32','#196047','#257b4d','#40945b',
+ '#65a45b','#96ac52','#c1a248','#d88c36',
+ '#dd7130','#d9582e','#c83b34','#a51f3d'
 ];
 function heatColor(value){
  if(!Number.isFinite(value))return '#202020';
@@ -44,7 +44,7 @@ function renderHeat(cells){
    const key=d+'-'+h;
    markup+='<button type="button" class="heat-cell'+(closed?' heat-closed':!recorded?' heat-missing':'')+(selected===key?' is-selected':'')+'" style="--heat-color:'+color+
     '" data-key="'+key+'" data-info="'+esc(label)+'" aria-label="'+esc(label)+
-    '" tabindex="'+(tabStop===key?0:-1)+'" aria-pressed="'+(selected===key?'true':'false')+'" data-light="'+Boolean(recorded&&v.average>=100/3)+'">'+(closed?'–':recorded?v.average:'')+'</button>';
+    '" tabindex="'+(tabStop===key?0:-1)+'" aria-pressed="'+(selected===key?'true':'false')+'"></button>';
   }
  }
  heatmap.innerHTML=markup;
@@ -88,7 +88,7 @@ $('heatmap').addEventListener('keydown',event=>{
  const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];
  if(!cell||!move)return;
  event.preventDefault();
- if(matchMedia('(min-width:1000px)').matches)move.reverse();
+
  const [day,hour]=cell.dataset.key.split('-').map(Number);
  $('heatmap').querySelector('[data-key="'+(day+move[0])+'-'+(hour+move[1])+'"]')?.focus();
 });
@@ -124,9 +124,9 @@ function render(d){
  lastData=d;window.dispatchEvent(new CustomEvent('knot:status',{detail:d}));
 
  const state=d.dataState||'offline',live=state==='live',delayed=state==='delayed',closed=state==='closed';
- const color=d.count>=76?'#ff897a':d.count>=51?'#ffc263':'#c1f98a';
+ const color=d.color||'#70e6a2';
  const connection=({live:'Live',delayed:'Delayed',closed:'Closed',offline:'Offline'}[state]||'Offline');
- if($('connection').textContent!==connection)$('connection').textContent=connection;$('liveDot').style.background=live?color:delayed?'#ffc65c':closed?'#a0a0a0':'#ff6767';
+ if($('connection').textContent!==connection)$('connection').textContent=connection;$('liveDot').style.background=live?'#70e6a2':delayed?'#ffc65c':closed?'#a0a0a0':'#ff6767';
  $('liveDot').dataset.state=state;
  renderCount(closed||state==='offline'||!Number.isFinite(d.count)?'—':d.count);
  $('status').textContent=live?({GREAT:'Quiet',GOOD:'Moderate',BAD:'Very busy',QUIET:'Quiet',MODERATE:'Moderate',BUSY:'Busy','VERY BUSY':'Very busy','AT CAPACITY':'At capacity'}[d.label]||''):'';
@@ -138,7 +138,7 @@ function render(d){
  $('trend').textContent=settling?'After recount':live&&d.trendPer30==null?'Checking trend':movement?movement[0]+' '+movement[1]:'';
  $('trend').style.color=live?'#fff':'#aaa';
  $('fill').style.width=closed||state==='offline'||!Number.isFinite(d.percent)?'0%':Math.min(100,d.percent)+'%';$('fill').style.background=color;
- $('capacity').textContent=(live||delayed)&&Number.isFinite(d.max)?'/ '+d.max:'';
+ $('capacity').textContent=closed?'Outside gym hours':state!=='offline'&&Number.isFinite(d.percent)?d.percent+'% of capacity':'Capacity unavailable';
  $('updated').textContent=closed?'Check the forecast for another day':d.sourceUpdated&&state!=='offline'?'Updated '+time(d.sourceUpdated)+' ET':'Waiting for a fresh count';
  const change=live?d.reportedChange30:null;
  $('rate').textContent=change&&Number.isFinite(change.change)?(change.change>0?'+':'')+change.change:'—';
@@ -151,7 +151,7 @@ function render(d){
  $('next').textContent=Number.isFinite(hour?.count)?hour.count:'—';
  $('nextNote').textContent=Number.isFinite(hour?.count)?(Number.isFinite(hour.low)&&Number.isFinite(hour.high)?'Range of '+hour.low+'–'+hour.high:'Expected crowd'):
   live&&Number.isFinite(horizon)&&horizon<=60?'Closing within an hour':'Forecast unavailable';
- 
+
  renderQuieterLater(d);
  window.updateMemberExperience?.(d);
 }
@@ -199,11 +199,6 @@ async function refresh(){
   }else errorState();
  }finally{busy=false;$('refresh').removeAttribute('aria-disabled');}
 }
-$('refresh').onclick=()=>{
- const button=$('refresh');
- if(!busy&&!reduceMotion.matches&&!document.body.classList.contains('motion-reduced'))button.firstElementChild.animate([{transform:'rotate(0)'},{transform:'rotate(360deg)'}],{duration:500});
- refresh();
-};
-document.querySelector('.how').onclick=()=>$('about').open=true;
+$('refresh').onclick=refresh;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 refresh();setInterval(()=>{if(!document.hidden)refresh();},30000);

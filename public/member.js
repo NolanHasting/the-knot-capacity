@@ -19,7 +19,7 @@
   const settings=prefs();
   const candidates=selectedDate?M.selectedDateWindows(selectedDate,settings):M.thresholdWindows(d,Date.now(),settings);
   const rows=M.pickWindows(candidates,settings.threshold,3);
-  const limit=settings.threshold+' people';
+  const limit=settings.threshold+' people or fewer';
   el('climbLimit').style.setProperty('--level',(settings.threshold-10)*100/90+'%');
   if(el('climbLimitValue').textContent!==limit)el('climbLimitValue').textContent=limit;
   el('climbLimit').setAttribute('aria-valuetext',limit);
@@ -33,7 +33,8 @@
   const results=JSON.stringify({heading,rows,threshold:settings.threshold,empty,date:selectedDate?.date});
   if(results===lastResults)return;
   lastResults=results;
-  el('weeklyPreference').textContent=heading;
+  const date=selectedDate?.date;
+  el('weeklyPreference').textContent=heading+(date?' · '+new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'}).format(new Date(date+'T17:00:00Z')):'');
   const list=el('besttimes'),fragment=document.createDocumentFragment();
   const add=(w,title)=>{
    const match=w.peak<=settings.threshold;
@@ -45,14 +46,14 @@
    const value=node('div','');value.className='window-count';value.append(node('strong',w.average+' avg'));
    value.append(node('small','Peak of '+w.peak));
    desc.append(node('small',!match?'Above your limit':w.high>settings.threshold?'Range exceeds your limit':Number.isFinite(w.high)?'Within your limit':'Forecast within limit'));
-   const arrow=document.querySelector('footer .icon').cloneNode(true);
-   item.append(desc,bar,value,arrow);fragment.append(item);
+   item.setAttribute('aria-label',title+', '+w.average+' average, peak of '+w.peak+'. '+desc.lastChild.textContent+'. Show on chart.');
+   item.append(desc,bar,value);fragment.append(item);
   };
   for(const w of rows)add(w,range(w));
   if(!rows.length)fragment.append(node('p',empty));
   if(!rows.length&&(selectedDate?.date||d?.dataState==='closed'||d?.dataState==='live')){
    const next=node('button',selectedDate?'Back to today':'See tomorrow');
-   next.type='button';next.className='text-link';
+   next.type='button';next.className='refresh';
    next.onclick=()=>el(selectedDate?'historyToday':'historyTomorrow').click();
    fragment.append(next);
   }

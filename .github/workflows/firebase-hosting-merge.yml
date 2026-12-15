@@ -22,16 +22,21 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Configure Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: functions/package-lock.json
       - name: Install and test backend
         run: |
-          npm ci --prefix functions
+          npm ci --ignore-scripts --prefix functions
+          npm audit --prefix functions --omit=dev --audit-level=high
+          test ! -e public/preview.js
+          cmp functions/schedule.js public/schedule.js
           npm test --prefix functions
           node --check functions/index.js
           node --check functions/history.js
@@ -43,7 +48,7 @@ jobs:
           node --check public/app.js
           node --check public/history.js
       - name: Install Firebase CLI
-        run: npm install --global firebase-tools@14.27.0
+        run: npm install --global firebase-tools@15.40.0
       - name: Configure Firebase credentials
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THEKNOTCAPACITY }}
@@ -52,31 +57,18 @@ jobs:
             echo "Missing FIREBASE_SERVICE_ACCOUNT_THEKNOTCAPACITY repository secret"
             exit 1
           fi
+          umask 077
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
-      - name: Explain required Firebase runtime IAM permission
-        shell: bash
-        run: |
-          DEPLOYER_EMAIL="$(node -p "JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')).client_email")"
-          if [ -z "$DEPLOYER_EMAIL" ] || [ "$DEPLOYER_EMAIL" = "undefined" ]; then
-            echo "::error::Service-account JSON does not contain client_email."
-            exit 1
-          fi
-          echo "GitHub deployer identity: $DEPLOYER_EMAIL"
-          echo "Runtime identity: theknotcapacity@appspot.gserviceaccount.com"
-          echo "For Cloud Functions deployment, the GitHub deployer needs iam.serviceAccounts.actAs on the runtime identity."
-          {
-            echo "### Firebase deploy identity"
-            echo "Deployer: \`$DEPLOYER_EMAIL\`"
-            echo "Runtime account: \`theknotcapacity@appspot.gserviceaccount.com\`"
-            echo "If deployment fails with iam.serviceAccounts.actAs, grant **Service Account User** to the deployer on the runtime account in Google Cloud IAM, then rerun this workflow."
-          } >> "$GITHUB_STEP_SUMMARY"
       - name: Rebuild historical schedule aggregates
         if: github.event_name == 'workflow_dispatch' && inputs.rebuild_historical_schedule
         run: node functions/rebuild-holiday-data.js
       - name: Deploy Hosting and Cloud Functions
         run: firebase deploy --project theknotcapacity --only functions,hosting --non-interactive
+      - name: Remove deployment credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-service-account.json"
       - name: Check deployed hours and live API
         shell: bash
         run: |

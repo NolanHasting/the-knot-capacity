@@ -1,6 +1,6 @@
 'use strict';
 const L=require('./logic');
-const MAX_SAMPLE_GAP=10;
+const MAX_SAMPLE_GAP=10; // chart / arrival continuity, not a cutoff for valid staff corrections
 const MAX_PAUSE=6; // retained for callers
 const valid=p=>Number.isInteger(p?.count)&&p.count>=0&&!p.synthetic&&!p.close&&!p.gap&&!p.reset&&!['estimated','forecast'].includes(p.source)&&Number.isFinite(Date.parse(p.timestamp))&&L.allowed(p.timestamp);
 function eventFor(previous,point){
@@ -52,4 +52,4 @@ function inspect(points){
  }
  return {results,state,events:groupDrops(points)};
 }
-module.exports={update,inspect,groupDrops,MAX_SAMPLE_GAP,MAX_PAUSE};
+module.exports={valid,update,inspect,groupDrops,MAX_SAMPLE_GAP,MAX_PAUSE};

@@ -15,6 +15,7 @@ function bindChartPoints(chart, detail, scrubber, label) {
   const kind=p.close?'scheduled close':p.kind==='forecast'?'forecast':p.kind==='now'?'reported now':p.recount?'staff recount':'reported';
   const info=clock(p.m)+' · '+(p.close?'':p.count+' ')+kind+
    (p.kind==='forecast'&&!p.close&&Number.isFinite(p.low)&&Number.isFinite(p.high)?' · '+p.low+'–'+p.high:'');
+  guide.style.visibility=cursor.style.visibility=manual||picked!=null?'visible':'hidden';
   if(manual){picked=p.m;session.setAttribute('visibility','hidden');}
   scrubber.value=String(i);
   scrubber.setAttribute('aria-valuetext',info);
@@ -74,14 +75,14 @@ function bindChartPoints(chart, detail, scrubber, label) {
   const all=[...timeline.values()].sort((a,b)=>a.m-b.m);
   if(!all.length||close<=open){clear('No counts available for this date.');return;}
   const max=Math.max(...all.map(p=>Math.max(p.count,Number.isFinite(p.high)?p.high:0)));
-  const step=max<=40?10:max<=80?20:max<=100?25:Math.ceil(max/40)*10;
+  const step=max<=100?25:Math.ceil(max/40)*10;
   const ceiling=step*4;
   scale=m=>left+(m-open)/(close-open)*(right-left);
   baseline=bottom;
   const y=v=>bottom-(bottom-top)*v/ceiling;
   for(const p of all){p.x=Number(scale(p.m).toFixed(2));p.y=Number(y(p.count).toFixed(2));}
   chart.setAttribute('aria-label','Crowd on '+date+' from '+clock(open)+' to '+clock(close)+'. Use the timeline slider for individual counts.');
-  let html='<defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#c5f99a" stop-opacity=".22"/><stop offset="1" stop-color="#c5f99a" stop-opacity=".01"/></linearGradient></defs>';
+  let html='<defs><linearGradient id="forecastBand"><stop stop-color="#f0c468" stop-opacity=".08"/><stop offset="1" stop-color="#f0c468" stop-opacity=".3"/></linearGradient></defs>';
   for(let v=0;v<=ceiling;v+=step){
    html+='<path class="grid" d="M'+left+' '+y(v)+'H'+right+'"/><text x="'+(left-8)+'" y="'+(y(v)+4)+'" text-anchor="end">'+v+'</text>';
   }
@@ -107,7 +108,7 @@ function bindChartPoints(chart, detail, scrubber, label) {
   for(const run of runs(reported,10)){
    if(run.length===1){html+='<circle cx="'+run[0].x+'" cy="'+run[0].y+'" r="3" fill="var(--lime)"/>';continue;}
    const path='M'+line(run);
-   html+='<path d="'+path+' V'+bottom+' H'+run[0].x+'Z" fill="url(#area)"/><path class="series actual" d="'+path+'"/>';
+   html+='<path class="series actual" d="'+path+'"/>';
   }
   let hasRange=false;
   const future=live?[{...live,high:live.count,low:live.count},...forecast]:forecast;
@@ -115,7 +116,7 @@ function bindChartPoints(chart, detail, scrubber, label) {
    if(run.length===1){if(run[0]!==future[0]||!live)html+='<circle cx="'+run[0].x+'" cy="'+run[0].y+'" r="3" fill="var(--sun)"/>';continue;}
    if(run.every(p=>Number.isFinite(p.low)&&Number.isFinite(p.high))){
     const upper=run.map(p=>p.x+' '+y(p.high).toFixed(1)),lower=run.slice().reverse().map(p=>p.x+' '+y(p.low).toFixed(1));
-    html+='<path fill="var(--sun)" opacity=".16" d="M'+[...upper,...lower].join(' L')+'Z"/>';
+    html+='<path fill="url(#forecastBand)" d="M'+[...upper,...lower].join(' L')+'Z"/>';
     hasRange=true;
    }
    html+='<path class="series projected" d="M'+line(run)+'"/>';
@@ -124,9 +125,10 @@ function bindChartPoints(chart, detail, scrubber, label) {
    html+='<path class="recount-mark" d="M'+p.x+' '+(p.y-4.7)+'l4.7 4.7 -4.7 4.7 -4.7 -4.7Z"/>';
   }
   if(live){
-   html+='<path d="M'+live.x+' '+top+'V'+bottom+'" stroke="var(--lime)" stroke-dasharray="3 4" opacity=".55"/>'+
+   html+='<path d="M'+live.x+' '+top+'V'+bottom+'" stroke="#999" stroke-dasharray="3 6"/>'+
     '<text x="'+clamp(live.x,left+16,right-16)+'" y="12" class="now-text" text-anchor="middle">NOW</text>'+
-    '<circle cx="'+live.x+'" cy="'+live.y+'" r="4" fill="var(--lime)"/>';
+    '<circle class="now-pulse" cx="'+live.x+'" cy="'+live.y+'" r="5" fill="var(--lime)"/>'+
+    '<circle cx="'+live.x+'" cy="'+live.y+'" r="4" fill="var(--lime)" stroke="#000"/>';
   }
   chart.innerHTML=html+'<line id="guide" y1="'+top+'" y2="'+baseline+'"/><circle id="cursor" r="5"/>';
   guide=$('guide');cursor=$('cursor');session=$('sessionHighlight');

@@ -32,7 +32,7 @@ const trained=S.train(docs,now,({day,h,origin,label,predicted,calibration})=>{
   results.push({day,h,staff:label.verified,current:Math.abs(origin.count-label.count),
     previous:Math.abs(v4.count-label.count),candidate:Math.abs(delta),bias:delta,hit:Math.abs(delta)<=width?100:0,width});
 });
-console.log('Readings',docs.reduce((n,d)=>n+d.points.length,0),'training days',trained.days,'labels',trained.recounts,'staff',trained.staff);
+console.log('Readings',docs.reduce((n,d)=>n+d.points.length,0),'training days',trained.days,'recount targets',trained.recounts,'direct staff entries',trained.directStaff);
 console.log('Last seven observed days start',start);
 for (const after of [false,true]) {
   const rows=results.filter(r=>(r.day>=start)===after);

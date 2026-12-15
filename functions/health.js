@@ -17,7 +17,8 @@ function statusCacheSeconds(status,state,now){
  // Opening and closing are minute boundaries. A live response must also
  // expire by the exact freshness cutoff for its source reading.
  const untilMinute=60000-time%60000;
- const untilStale=state==='live'?Date.parse(status.sourceUpdated)+3*60000-time:Infinity;
+ const limit=state==='live'?3:state==='delayed'?30:null;
+ const untilStale=limit?Date.parse(status.sourceUpdated)+limit*60000-time:Infinity;
  return Math.max(0,Math.floor(Math.min(15000,untilMinute,untilStale)/1000));
 }
 function occupancyEstimate(status,last,state,now,typicalNow){

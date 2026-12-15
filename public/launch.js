@@ -92,8 +92,10 @@
  el('shareConditions').onclick=share;
  el('widgetGuide').addEventListener('click',()=>window.knotEvent('widget_guide_opened'));
  const navigation=[...document.querySelectorAll('.launch-nav a[href^="#"]')];
+ const sections=['now','weekly','best','patterns'].map(el);
  function selectSection(hash){
-  if(!['#now','#weekly','#best','#patterns'].includes(hash))hash='#now';
+  if(hash==='#patterns')hash='#weekly';
+  if(!navigation.some(a=>a.hash===hash))hash='#now';
   for(const anchor of navigation){
    if(anchor.hash===hash)anchor.setAttribute('aria-current','location');
    else anchor.removeAttribute('aria-current');
@@ -109,7 +111,7 @@
  const trackScroll=()=>{
   pending=false;
   const edge=window.innerHeight*.32;
-  const active=navigation.map(a=>el(a.hash.slice(1))).filter(n=>n.getBoundingClientRect().top<=edge).at(-1);
+  const active=sections.filter(n=>n.getBoundingClientRect().top<=edge).at(-1);
   if(active)selectSection('#'+active.id);
  };
  window.addEventListener('scroll',()=>{if(!pending){pending=true;requestAnimationFrame(trackScroll);}},{passive:true});

@@ -6,6 +6,7 @@ const {getFirestore,FieldPath}=require('firebase-admin/firestore');
 const {logger}=require('firebase-functions');
 const L=require('./logic');
 const H=require('./history');
+const {publicStatus,publicAccuracy,protectResponse}=require('./public-data');
 const R=require('./recounts');
 const A=require('./analytics');
 const S=require('./seasonal');
@@ -38,11 +39,11 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
  const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),8000);
  let count;
  try{
-  const res=await fetch(ENDPOINT,{headers:{Accept:'application/json'},signal:ctrl.signal});
+  const res=await fetch(ENDPOINT,{headers:{Accept:'application/json'},redirect:'error',signal:ctrl.signal});
   if(!res.ok)throw Error(`Source HTTP ${res.status}`);
   const body=await res.json();
   if(body.ok!==true||typeof body.currentCapacity!=='number'||!Number.isFinite(body.currentCapacity))throw Error('Invalid source payload');
-  if(body.currentCapacity<0)throw Error('Negative source occupancy');
+  if(body.currentCapacity<0||!Number.isSafeInteger(Math.round(body.currentCapacity)))throw Error('Invalid source occupancy');
   count=Math.round(body.currentCapacity); // counts >100 are valid observations; 100 is a policy reference
  }catch(e){logger.error('Source unavailable; retaining prior reading rather than claiming a new live count',e);
   await STATUS.set({error:String(e.message||e),sourceErrorAt:now.toISOString()},{merge:true});return;
@@ -52,7 +53,8 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
  await db.runTransaction(async tx=>{
   const [prevSnap,daySnap,weeklySnap,modelSnap,staffSnap]=await Promise.all([
    tx.get(STATUS),tx.get(dayRef),tx.get(WEEKLY),tx.get(SEASONAL),tx.get(db.collection('staffHeadcounts').doc(p.day))]);
-  if(prevSnap.exists&&prevSnap.data().lastMinuteId===minuteId)return; // retry-safe once per minute
+  // A late retry must not rewind the counter, duplicate a minute or overwrite a newer day.
+  if(prevSnap.exists && prevSnap.data().lastMinuteId>=minuteId)return;
   const old=prevSnap.exists?prevSnap.data():{},day=daySnap.exists?daySnap.data():{points:[]};
   const savedWeekly=weeklySnap.data();
   const weekly=savedWeekly?.scheduleVersion===L.Schedule.VERSION?savedWeekly:{total:0,started:now.toISOString()};
@@ -71,7 +73,7 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
    L.forecast(count,rate,nextWeekly,now,null);
   const status={scheduleVersion:L.Schedule.VERSION,...L.crowd(count,true),open:true,count,trend:direction.key,trendLabel:direction.label,trendArrow:direction.arrow,
    trendPer30:rate,forecast:projection,updated:now.toISOString(),sourceUpdated:now.toISOString(),
-   lastLogged:now.toISOString(),lastMinuteId:minuteId,recent:[...oldRecent,sample].slice(-50),
+   lastLogged:now.toISOString(),lastMinuteId:minuteId,sourceErrorAt:old.sourceErrorAt||null,recent:[...oldRecent,sample].slice(-50),
    recountModel:correction.state,estimatedNow:trained?projection.estimatedStart:correction.estimatedNow,
    estimateBasis:trained?(ctx.direct?'staff_adjusted':'recount_adjusted'):correction.estimateBasis,
    estimateAgeMinutes:trained?ctx.age:correction.estimateAgeMinutes,
@@ -98,7 +100,7 @@ exports.collectOccupancy=onSchedule({schedule:'* * * * *',timeZone:L.TZ,region:R
 // Keep /api/status compatible with installed widgets.
 exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
  maxInstances:3,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
- res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff');
+ protectResponse(res);
  if(req.method!=='GET'){res.status(405).json({ok:false,error:'GET only'});return;}
  try{
   const now=new Date(),p=L.parts(now);
@@ -120,15 +122,17 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
   const [s,d,w,a]=await Promise.all([STATUS.get(),
    lightweight?null:db.collection('days').doc(p.day).get(),WEEKLY.get(),
    lightweight?null:db.collection('system').doc('forecastAccuracy').get()]);
-  if(!s.exists){res.status(503).set('Cache-Control','no-store').json({ok:false,error:'No reading exists yet. Check that collectOccupancy is deployed, enabled, and running in Firebase Scheduler.'});return;}
+  if(!s.exists){res.status(503).set('Cache-Control','no-store').json({ok:false,error:'No reading available yet.'});return;}
   const status=s.data(),weekly=w.data()?.scheduleVersion===L.Schedule.VERSION?w.data():{};
+  const published=publicStatus(status);
+  const reports=lightweight?null:H.historical(d?.data()||{},p.day);
   const response=lightweight?{
    ok:true,open:status.open,count:status.count,label:status.label,level:status.level,color:status.color,
-   forecast:status.forecast,trend:status.trend,trendPer30:status.trendPer30,
+   forecast:published.forecast,trend:status.trend,trendPer30:status.trendPer30,
    sourceUpdated:status.sourceUpdated,lastLogged:status.lastLogged,
    max:L.MAX,percent:status.count==null?null:Math.round(status.count/L.MAX*100),typicalNow:L.priorTypical(weekly,p).average,
    reportedChange30:L.reportedChange30(status.recent,now)
-  }:L.summarize(status,d?.exists?d.data():{},weekly,now);
+  }:L.summarize(published,reports,weekly,now);
   // Schedule and collection health are independent. A failed opening/closing
   // collector must never make yesterday's CLOSED/OPEN state look current.
   const runtime=health(status,now);
@@ -149,8 +153,8 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
   }else{
    const scored=a?.exists?a.data():null;
    const activeVersion=response.forecast?.modelVersion||'v3-recount-provisional';
-   response.forecastAccuracy=scored?.model===activeVersion?scored:null;
-   response.recounts=R.groupDrops(response.todayHistory||[]);
+   response.forecastAccuracy=publicAccuracy(scored,activeVersion);
+   response.recounts=reports.recounts;
    last=response.recounts.at(-1);
   }
   response.lastStaffRecount=last?{count:last.count,timestamp:last.timestamp,verified:true}:null;
@@ -164,8 +168,11 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
   response.fresh=response.dataState==='live';
   response.lastSourceErrorAt=status.sourceErrorAt||null;
   response.sourceHealth=status.error?'fetch_failed':'ok';
-  // Do not expose collector internals or raw upstream error strings.
-  delete response.recountModel;delete response.error;delete response.lastMinuteId;
+  if(runtime.state==='offline'||runtime.state==='closed'){
+   response.count=null;response.percent=null;response.estimatedNow=null;
+   response.reportedChange30=null;
+   if(!lightweight)response.insight=runtime.scheduledOpen?'No fresh count available.':'Outside scheduled hours.';
+  }
   response.ok=true; // A delayed response is valid JSON: render its warning, not an API error.
   // Normalize older persisted LEARNING states for widgets and the web client.
   if(response.dataState==='live'){
@@ -173,7 +180,7 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
    response.trend=direction.key;response.trendLabel=direction.label;response.trendArrow=direction.arrow;
   }
   if(!lightweight)response.bestTimes=L.best(weekly,now,response.dataState==='live'?status.forecast:null,status.sourceUpdated);
-  if(response.dataState!=='live'){response.forecast=null;response.trendPer30=null;response.trendLabel='DATA NOT LIVE';response.trendArrow=null;}
+  if(response.dataState!=='live'){response.trend=runtime.scheduledOpen?'unavailable':'closed';response.forecast=null;response.trendPer30=null;response.trendLabel='DATA NOT LIVE';response.trendArrow=null;}
   if(response.dataState==='delayed')response.warning='Source reading delayed; last known count only.';
   if(runtime.scheduledOpen&&!status.open)response.warning='Collector has not reported an open-hours reading. Displaying stale data status.';
   if(response.dataState==='offline')response.warning='Source unavailable; last known count is not reliable.';
@@ -183,15 +190,14 @@ exports.getOccupancy=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
   const cacheSeconds=sameMinute?statusCacheSeconds(status,runtime.state,servedAt):0;
   if(cacheSeconds>0)res.set('Cache-Control','public, max-age=0, s-maxage='+cacheSeconds);
   res.json(response);
- }catch(e){logger.error('GET status failed',e);res.status(503).set('Cache-Control','no-store').json({ok:false,error:'Backend could not read occupancy from Firestore. Check function logs and Firestore permissions.'});}
+ }catch(e){logger.error('GET status failed',e);res.status(503).set('Cache-Control','no-store').json({ok:false,error:'Occupancy is temporarily unavailable.'});}
 });
 
 // Public read-only, occupancy-only date selection API.
 // Never expose Firestore document metadata, credentials, or unbounded scans.
 exports.getHistory=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,
  maxInstances:3,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
- res.set('Cache-Control','no-store');
- res.set('X-Content-Type-Options','nosniff');
+ protectResponse(res);
  if(req.method!=='GET'){res.status(405).json({ok:false,error:'GET only'});return;}
  const date=req.query.date,today=L.parts(new Date()).day;
  if(!H.dateOnly(date)){res.status(400).json({ok:false,error:'Use a valid date in YYYY-MM-DD format.'});return;}
@@ -266,8 +272,7 @@ exports.scoreOccupancyForecasts=onSchedule({schedule:'15 2 * * *',timeZone:L.TZ,
 });
 
 /**
- * Retrains once per day using previously completed days. The bounded history
- * is bounded; no partial current day or future date can leak into training.
+ * Retrains once per day using previously completed Eastern dates.
  * Backtests walk forward by full day and score later recount endings.
  */
 exports.trainSeasonalForecast=onSchedule({schedule:'20 4 * * *',timeZone:L.TZ,
@@ -287,10 +292,10 @@ exports.trainSeasonalForecast=onSchedule({schedule:'20 4 * * *',timeZone:L.TZ,
   calibratedHorizons:Object.values(seasonal.calibration.horizons).filter(x=>x.p80!==null).length});
 });
 
- // Anonymous, write-only feedback. Global and browser quotas bound Firestore spend.
+// Write-only feedback. Global and browser quotas limit accepted writes.
 exports.submitFeedback=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:15,
  maxInstances:2,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
- res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff');
+ protectResponse(res);
  if(req.method!=='POST')return res.status(405).json({ok:false,error:'POST only'});
  if(req.get('origin')!==TRACKER_ORIGIN)return res.status(403).json({ok:false,error:'Use the tracker website.'});
  if(!req.is('application/json')||(req.rawBody?.length||0)>8192)return res.status(400).json({ok:false,error:'Invalid submission.'});
@@ -299,13 +304,13 @@ exports.submitFeedback=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:1
  const token=createHash('sha256').update(day+':'+input.clientId).digest('hex');
  const record=db.collection('memberFeedback').doc();
  try{
-  const status=(await STATUS.get()).data()||{};
   if(input.report.kind==='crowd'&&!L.openNow(L.parts(now)))return res.status(400).json({ok:false,error:'Crowd reports are accepted during regular gym hours.'});
   const accepted=await db.runTransaction(async tx=>{
    const snap=await tx.get(global),q=snap.data()||{},clients=q.clients||{};
    const prev=clients[token]||0;
    if((q.total||0)>=200||now.getTime()-prev<10*60000)return false;
-   tx.set(global,{total:(q.total||0)+1,clients:{...clients,[token]:now.getTime()}});
+   const status=(await tx.get(STATUS)).data()||{};
+   tx.set(global,{total:(q.total||0)+1,clients:{...clients,[token]:now.getTime()},expiresAt:new Date(+now+2*86400000)});
    tx.set(record,{...input.report,createdAt:now.toISOString(),context:F.context(status,now),reviewState:'unreviewed'});
    if(input.contact)tx.set(db.collection('feedbackContacts').doc(record.id),{contact:input.contact,consentAt:now.toISOString()});
    return true;
@@ -318,7 +323,7 @@ exports.submitFeedback=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:1
 // Optional first-party analytics. Accept only known event names, UUIDs and broad channels.
 // No IP address, exact URL, contact data or user preferences are stored.
 exports.recordProductEvent=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:15,maxInstances:2,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
- res.set('Cache-Control','no-store');
+ protectResponse(res);
  if(req.method!=='POST')return res.status(405).json({ok:false});
  if(req.get('origin')!==TRACKER_ORIGIN)return res.status(403).json({ok:false});
  if(!req.is('application/json')||(req.rawBody?.length||0)>1024)return res.status(400).json({ok:false});
@@ -345,16 +350,17 @@ exports.recordProductEvent=onRequest({region:REGION,memory:'256MiB',timeoutSecon
  }catch(e){logger.error('Product analytics write failed');return res.status(503).json({ok:false});}
 });
 exports.getAdminDashboard=onRequest({region:REGION,memory:'256MiB',timeoutSeconds:20,maxInstances:2,invoker:'public',serviceAccount:RUNTIME_SERVICE_ACCOUNT},async(req,res)=>{
- res.set('Cache-Control','no-store').set('X-Content-Type-Options','nosniff');
+ protectResponse(res);
  if(!['GET','POST'].includes(req.method))return res.status(405).json({ok:false});
- const token=(req.get('Authorization')||'').match(/^Bearer (.+)$/)?.[1];
+ if(req.get('origin')&&req.get('origin')!==TRACKER_ORIGIN)return res.status(403).json({ok:false});
+ const token=(req.get('Authorization')||'').match(/^Bearer ([^\s]{1,8192})$/i)?.[1];
  if(!token)return res.status(401).json({ok:false,error:'Sign in first.'});
  try{const decoded=await getAuth().verifyIdToken(token,true);if(decoded.admin!==true)return res.status(403).json({ok:false,error:'Administrator access required.'});}
  catch{return res.status(401).json({ok:false,error:'Invalid or expired session.'});}
  if(req.method==='POST'){
   if(req.get('origin')!==TRACKER_ORIGIN)return res.status(403).json({ok:false});
   const {count,timestamp}=req.body||{};
-  const now=new Date(),stamp=timestamp===undefined?now:new Date(typeof timestamp==='string'?timestamp:'');
+  const now=new Date(),stamp=timestamp===undefined?now:new Date(typeof timestamp==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(timestamp)?timestamp:'');
   const today=L.parts(now).day;
   if(!req.is('application/json')||(req.rawBody?.length||0)>1024||!Number.isInteger(count)||count<0||count>1000||
    !Number.isFinite(+stamp)||stamp>now||L.parts(stamp).day!==today||!L.allowed(stamp.toISOString())){
@@ -391,7 +397,7 @@ exports.getAdminDashboard=onRequest({region:REGION,memory:'256MiB',timeoutSecond
   const newestFirst=snapshot=>snapshot.docs.slice().reverse().map(doc=>({...doc.data(),date:doc.id}));
   return res.json({ok:true,daily:newestFirst(daily),feedback:feedback.docs.map(d=>P.feedbackView(d.data())),
    scores:newestFirst(scores),health:{model:trained.data()?.seasonal?.version||null,trainedAt:trained.data()?.updatedAt||null,
-    trainingStaffCounts:trained.data()?.seasonal?.staff??null,trainingLabels:trained.data()?.seasonal?.recounts??null,...health(current.data()||{}),lastLogged:current.data()?.lastLogged||null,
+    directStaffEntries:trained.data()?.seasonal?.directStaff??null,trainingLabels:trained.data()?.seasonal?.recounts??null,...health(current.data()||{}),lastLogged:current.data()?.lastLogged||null,
     lastSourceErrorAt:current.data()?.sourceErrorAt||null,lastScoredDay:scores.docs.at(-1)?.id||null}});
  }catch(e){logger.error('Admin dashboard read failed');return res.status(503).json({ok:false,error:'Unable to load dashboard.'});}
 });

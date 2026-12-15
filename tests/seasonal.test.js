@@ -55,7 +55,7 @@ const scarce=S.project(35,0,model,now,{horizons:{}});
 assert.notEqual(scarce.intervalType,'recount-informed-provisional');
 assert.equal(S.quantile([1,2,3,4,5],.8),5);
 const cv=S.backtest(docs,now);
-assert.equal(cv.version,'recount-seasonal-v6');
+assert.equal(cv.version,'recount-seasonal-v7');
 assert.equal(cv.horizons[60].p80,null,'Never claim calibrated ranges without independent days');
 assert.equal(S.anchorPoints({date:'2026-11-10',points:[reading('2026-11-10',10,0,20)]}).length,0);
 console.log('Recount-trained seasonal model tests passed.');

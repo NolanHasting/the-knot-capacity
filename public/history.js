@@ -1,7 +1,6 @@
 'use strict';
 (()=>{
  const input=$('historyDate'), summary=$('historySummary');
- const short=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric'});
  const long=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric'});
  const atNoon=day=>new Date(day+'T17:00:00Z');
  const add=(day,n)=>new Date(+atNoon(day)+86400000*n).toISOString().slice(0,10);
@@ -19,12 +18,9 @@
  }
  function header(day){
   const date=atNoon(day);
-  $('dateLabel').textContent=short.format(date);
   $('historyToday').setAttribute('aria-pressed',String(day===today));
   $('historyTomorrow').setAttribute('aria-pressed',String(day===add(today,1)));
   $('historyPrevious').disabled=day===input.min;$('historyNext').disabled=day===input.max;
-  $('history-heading').textContent=day<today?'Crowd history':'Crowd forecast';
-  $('planDate').textContent=day===today?'Today':long.format(date);
   summary.textContent=day===today?'Today':long.format(date);
   const schedule=KnotSchedule.schedule(KnotSchedule.parts(date));
   const [a,b]=schedule.hours;
