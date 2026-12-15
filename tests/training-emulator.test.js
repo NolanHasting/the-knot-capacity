@@ -34,7 +34,9 @@ const when=(day,hour,minute=0)=>new RealDate(RealDate.UTC(2026,11,day,hour,minut
   return {ok:true,json:async()=>({ok:true,currentCapacity:52})};
  };
  try{
-  await f.trainSeasonalForecast.run({});
+  const {initializeModel}=require('../functions/initialize-model');
+  assert.equal(await initializeModel(),true);
+  assert.equal(await initializeModel(),false);
   const model=(await db.doc('system/seasonalModel').get()).data().seasonal;
   assert.equal(model.staff,35);
   assert.equal(model.version,VERSION);

@@ -1,4 +1,4 @@
-import {firebaseConfig} from './admin-config.js';
+import {loadFirebaseConfig} from './firebase-web.js';
 const el=id=>document.getElementById(id),status=s=>el('adminStatus').textContent=s;
 const node=(t,v)=>{const n=document.createElement(t);n.textContent=v;return n;};
 function table(target,label,headers,rows){
@@ -16,7 +16,7 @@ function table(target,label,headers,rows){
 }
 async function start(){
  if(location.origin!=='https://climbtheknot.live'){status('Administrator access is disabled in previews.');el('login').hidden=true;return;}
- if(!firebaseConfig){status('Administrator access is not configured yet. See README.');el('login').hidden=true;return;}
+ const firebaseConfig=await loadFirebaseConfig();
  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js');
  const {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,setPersistence,inMemoryPersistence}=await import('https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js');
  const auth=getAuth(initializeApp(firebaseConfig));await setPersistence(auth,inMemoryPersistence);
