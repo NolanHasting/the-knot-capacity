@@ -7,16 +7,19 @@ permissions:
 
 jobs:
   export:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: functions/package-lock.json
-      - run: npm ci --prefix functions
+      - run: npm ci --ignore-scripts --prefix functions
       - name: Configure Firebase read credentials
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THEKNOTCAPACITY }}
@@ -25,11 +28,15 @@ jobs:
             echo "::error::Missing FIREBASE_SERVICE_ACCOUNT_THEKNOTCAPACITY"
             exit 1
           fi
+          umask 077
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firestore-export-sa.json"
           chmod 600 "$RUNNER_TEMP/firestore-export-sa.json"
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firestore-export-sa.json" >> "$GITHUB_ENV"
       - name: Export Firestore data
         run: node functions/export-firestore.js
+      - name: Remove export credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firestore-export-sa.json"
       - name: Encrypt sensitive export before artifact upload
         env:
           EXPORT_ENCRYPTION_PASSWORD: ${{ secrets.EXPORT_ENCRYPTION_PASSWORD }}
@@ -46,9 +53,14 @@ jobs:
           mkdir -p encrypted-export
           mv "$RUNNER_TEMP/knot-history.tar.gz.enc" encrypted-export/
       - name: Upload encrypted workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: knot-firestore-export-encrypted
           path: encrypted-export/
           if-no-files-found: error
           retention-days: 1
+      - name: Remove plaintext from the runner
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/knot-history.tar.gz"
+          rm -rf "$GITHUB_WORKSPACE/exports"

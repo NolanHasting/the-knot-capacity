@@ -7,3 +7,10 @@ node_modules/
 exports/
 encrypted-export/
 *.tar.gz.enc
+.env.*
+!.env.example
+*.pem
+*.p12
+*service-account*.json
+*firebase-adminsdk*.json
+public/preview.js

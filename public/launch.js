@@ -28,7 +28,7 @@
  };
  if('serviceWorker'in navigator&&production)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
- const link=origin+'?utm_source=share';
+ const link=production?origin+'?utm_source=share':location.origin+'/';
  const timestamp=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
  function usable(d){return d&&['live','delayed'].includes(d.dataState)&&Number.isFinite(d.count)&&Number.isFinite(Date.parse(d.sourceUpdated));}
  function buildImage(d){
@@ -47,23 +47,18 @@
  window.addEventListener('knot:status',e=>{
   const reading=e.detail,version=++snapshotVersion;
   snapshot=null;
-  if(!usable(reading))return;
+  if(!usable(reading)||!production)return;
   buildImage(reading).then(blob=>{
    if(blob&&version===snapshotVersion)snapshot={blob,reading};
   }).catch(()=>{});
  });
- function download(blob){
-  const url=URL.createObjectURL(blob),a=document.createElement('a');
-  a.href=url;a.download='knot-conditions.png';a.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
- }
  async function share(){
   // Use a finished image so the first share or clipboard call runs directly
   // in the tap handler, including on Safari. Share the link if it isn't ready.
   const img=snapshot,reading=img?.reading;
-  const text=reading?'The Knot: '+reading.count+' reported people · '+timestamp.format(new Date(reading.sourceUpdated)):
+  const text=reading?'The Knot: '+reading.count+' people reported · '+timestamp.format(new Date(reading.sourceUpdated)):
    'Check the crowd at The Knot';
-  const payload={title:'Knot Capacity',text,url:link};
+  const payload={title:'Climb the Knot',text,url:link};
   window.knotEvent('share_initiated');
   try{
    if(img&&navigator.share&&navigator.canShare&&typeof File==='function'){
@@ -83,25 +78,24 @@
    }
    if(navigator.share){
     await navigator.share(payload);
-    if(img)download(img.blob);
-    msg(img?'Link shared and image downloaded.':'Link shared.');
+    msg('Link shared.');
     return;
    }
    if(navigator.clipboard?.writeText){
     await navigator.clipboard.writeText(link);
-    if(img)download(img.blob);
-    msg(img?'Link copied and image downloaded.':'Link copied.');
+    msg('Link copied.');
     return;
    }
   }catch(error){if(error.name==='AbortError')return;}
-  if(img)download(img.blob);
-  msg(img?'Image downloaded. Share this link.':'Share this link.',link);
+  msg('Share this link',link);
  }
  el('shareConditions').onclick=share;
  el('widgetGuide').addEventListener('click',()=>window.knotEvent('widget_guide_opened'));
  const navigation=[...document.querySelectorAll('.launch-nav a[href^="#"]')];
+ const sections=['now','weekly','best','patterns'].map(el);
  function selectSection(hash){
   if(hash==='#patterns')hash='#weekly';
+  if(!navigation.some(a=>a.hash===hash))hash='#now';
   for(const anchor of navigation){
    if(anchor.hash===hash)anchor.setAttribute('aria-current','location');
    else anchor.removeAttribute('aria-current');
@@ -113,5 +107,13 @@
  });
  window.addEventListener('hashchange',()=>selectSection(location.hash||'#now'));
  selectSection(location.hash||'#now');
- el('historyDate').addEventListener('change',()=>window.knotEvent('history_date_selected'));el('heatmap').addEventListener('click',()=>window.knotEvent('heatmap_interaction'));
+ let pending=false;
+ const trackScroll=()=>{
+  pending=false;
+  const edge=window.innerHeight*.32;
+  const active=sections.filter(n=>n.getBoundingClientRect().top<=edge).at(-1);
+  if(active)selectSection('#'+active.id);
+ };
+ window.addEventListener('scroll',()=>{if(!pending){pending=true;requestAnimationFrame(trackScroll);}},{passive:true});
+ el('heatmap').addEventListener('click',()=>window.knotEvent('heatmap_interaction'));
 })();

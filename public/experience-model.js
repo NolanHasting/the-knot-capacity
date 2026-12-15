@@ -7,9 +7,9 @@
  const close=d=>d===0||d===6?1320:1380,finite=Number.isFinite;
  function liveContext(d,now=Date.now()){
   const stamp=Date.parse(d?.sourceUpdated||''),age=now-stamp;
-  const live=d?.dataState==='live'&&finite(d.count)&&finite(stamp)&&age>=-MIN&&age<=4*MIN;
+  const live=d?.dataState==='live'&&finite(d.count)&&finite(stamp)&&age>=-MIN&&age<=3*MIN;
 
-  const last=d?.lastInferredRecount,t=Date.parse(last?.timestamp||'');
+  const last=(d?.lastStaffRecount||d?.lastInferredRecount),t=Date.parse(last?.timestamp||'');
   const recount=live&&finite(last?.count)&&finite(t)&&t<=stamp&&parts(t).date===parts(stamp).date?last:null;
   const supplied=d?.occupancyEstimate;
   let estimate=null;
@@ -63,34 +63,36 @@
   if(!liveContext(d,now).live||!Array.isArray(d.forecast?.points))return [];
   const origin=Date.parse(d.sourceUpdated);
   return d.forecast.points.filter(p=>finite(p?.count)&&p.count>=0&&finite(p.minutes)&&p.minutes>=0)
-   .map(p=>({time:origin+p.minutes*MIN,count:p.count})).sort((a,b)=>a.time-b.time);
+   .map(p=>({time:origin+p.minutes*MIN,count:p.count,high:p.high})).sort((a,b)=>a.time-b.time);
  }
  function windowStats(rows,start,end){
-  function countAt(time){
+  function at(time){
    const right=rows.findIndex(p=>p.time>=time);
    if(right<0)return null;
    const b=rows[right];
-   if(b.time===time)return b.count;
+   if(b.time===time)return b;
    const a=rows[right-1];
    if(!a||b.time-a.time>30*MIN)return null;
-   return a.count+(b.count-a.count)*(time-a.time)/(b.time-a.time);
+   const fraction=(time-a.time)/(b.time-a.time);
+   return {time,count:a.count+(b.count-a.count)*fraction,
+    high:finite(a.high)&&finite(b.high)?a.high+(b.high-a.high)*fraction:null};
   }
-  const first=countAt(start),last=countAt(end);
-  if(first===null||last===null)return null;
-  const points=[{time:start,count:first},...rows.filter(p=>p.time>start&&p.time<end),{time:end,count:last}];
-  let area=0,peak=first;
+  const first=at(start),last=at(end);
+  if(!first||!last)return null;
+  const points=[first,...rows.filter(p=>p.time>start&&p.time<end),last];
+  let area=0,peak=first.count;
   for(let i=1;i<points.length;i++){
    const a=points[i-1],b=points[i],gap=b.time-a.time;
    if(gap>30*MIN)return null;
    area+=(a.count+b.count)/2*gap;
    peak=Math.max(peak,b.count);
   }
-  return {average:area/(end-start),peak};
+  const high=points.every(p=>finite(p.high))?Math.ceil(Math.max(...points.map(p=>p.high))):null;
+  return {average:area/(end-start),peak,high};
  }
  function untaperedEnd(d,dow){
-  // The provisional forecast tapers over 75 minutes. V4 tapers over 45.
-  // Keep a full hour away from close even when V4 is active.
-  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-(d.forecast?.modelVersion==='recount-seasonal-v4'?60:75);
+  // Leave at least an hour before closing. The fallback model tapers for 75 minutes.
+  return (d.schedule?.hours?.[1]*60||Schedule.schedule({day:parts(Date.parse(d.sourceUpdated)).date,dow}).hours[1]*60)-(/^recount-seasonal-v[4-7]$/.test(d.forecast?.modelVersion)?60:75);
  }
  function quieterLater(d,now=Date.now()){
   if(d?.dataState==='closed')return {state:'closed'};
@@ -109,7 +111,8 @@
   }
   if(!candidates.length)return {state:'unavailable'};
   const sorted=candidates.sort((a,b)=>a.score-b.score||a.start-b.start);
-  const quieter=sorted.filter(w=>w.rawAverage<=d.count-3);
+  const current=d.forecast?.estimatedStart??d.count;
+  const quieter=sorted.filter(w=>w.rawAverage<=current-3);
   if(!quieter.length)return {state:'not_quieter'};
   const best=quieter[0],selected=quieter.filter(w=>w.score<=best.score+2).sort((a,b)=>a.start-b.start)[0];
   return {state:'recommended',start:selected.start,end:selected.end,average:selected.average};
@@ -124,7 +127,21 @@
   for(let start=first;start+s.duration<=end;start+=30){
    const time=minuteStart+(start-p.minute)*MIN;
    const stats=windowStats(rows,time,time+s.duration*MIN);
-   if(stats)windows.push({start,end:start+s.duration,average:Math.round(stats.average),peak:Math.ceil(stats.peak),source:'forecast'});
+   if(stats)windows.push({start,end:start+s.duration,average:Math.round(stats.average),peak:Math.ceil(stats.peak),high:stats.high,source:'forecast'});
+  }
+  return windows;
+ }
+ function selectedDateWindows(day,options={}){
+  if(day?.mode!=='future'||day.closed||!day.date||!Array.isArray(day.points))return [];
+  const s=settings(options),dow=new Date(day.date+'T12:00:00Z').getUTCDay();
+  const [open,close]=Schedule.schedule({day:day.date,dow}).hours;
+  const rows=day.points.filter(p=>finite(p.count)&&finite(p.minute)&&!p.assumedClose)
+   .map(p=>({time:p.minute*MIN,count:p.count,high:p.high}));
+  const windows=[];
+  const end=Math.min(close*60-60,s.period[1]);
+  for(let start=Math.max(open*60,s.period[0]);start+s.duration<=end;start+=30){
+   const finish=start+s.duration,stats=windowStats(rows,start*MIN,finish*MIN);
+   if(stats)windows.push({start,end:finish,average:Math.round(stats.average),peak:Math.ceil(stats.peak),high:stats.high,source:'forecast'});
   }
   return windows;
  }
@@ -132,12 +149,13 @@
  // the peak threshold, show one closest alternative rather than a long list.
  function pickWindows(windows,limit,max=3){
   const rows=(windows||[]).filter(w=>finite(w.average)&&finite(w.peak)&&finite(w.start)&&finite(w.end));
-  const ranked=rows.slice().sort((a,b)=>a.average-b.average||a.peak-b.peak||a.start-b.start);
+  const aboveRange=w=>finite(w.high)?Math.max(0,w.high-limit):Infinity;
+  const ranked=rows.slice().sort((a,b)=>aboveRange(a)-aboveRange(b)||a.average-b.average||a.peak-b.peak||a.start-b.start);
   const matches=ranked.filter(w=>w.peak<=limit);
   if(!matches.length)return rows.sort((a,b)=>a.peak-b.peak||a.average-b.average||a.start-b.start).slice(0,1);
   const selected=[];
   for(const w of matches){if(selected.every(p=>w.end<=p.start||w.start>=p.end))selected.push(w);if(selected.length>=max)break;}
   return selected.sort((a,b)=>a.start-b.start);
  }
- return {parts,close,liveContext,historyWindows,quieterLater,thresholdWindows,pickWindows};
+ return {parts,close,liveContext,historyWindows,quieterLater,thresholdWindows,selectedDateWindows,pickWindows};
 });

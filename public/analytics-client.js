@@ -10,8 +10,8 @@
  consent.checked=production&&store.get(consentKey)!=='no';
  consent.disabled=!production;
  const params=new URLSearchParams(location.search);
- const source=params.get('utm_source')||params.get('source');
- const channel=['share','print','installed'].includes(source)?source:
+ const source=(params.get('utm_source')||params.get('source')||'').toLowerCase();
+ const channel=['share','print','installed','instagram','facebook','reddit','email','qr','social'].includes(source)?source:
   document.referrer&&new URL(document.referrer).origin!==location.origin?'referral':'direct';
  function clearSession(){
   session=null;

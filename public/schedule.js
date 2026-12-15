@@ -6,14 +6,16 @@
  const exceptions={
   '2026-11-26':{hours:[0,0],reason:'Thanksgiving'},
   '2026-12-16':{hours:[7,17],reason:'Staff holiday party'},
+  '2026-12-17':{hours:[10,17],reason:'Staff holiday party'},
   '2026-12-24':{hours:[7,17],reason:'Christmas Eve'},
   '2026-12-25':{hours:[0,0],reason:'Christmas Day'},
   '2026-12-31':{hours:[7,17],reason:'New Year’s Eve'},
   '2027-01-01':{hours:[12,22],reason:'New Year’s Day'},
   '2027-01-10':{hours:[7,17],reason:'Staff meeting'}
  };
+ const formatter=new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  function parts(date){
-  const o=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(date).map(x=>[x.type,x.value]));
+  const o=Object.fromEntries(formatter.formatToParts(date).map(x=>[x.type,x.value]));
   return {day:`${o.year}-${o.month}-${o.day}`,dow:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(o.weekday),hour:+o.hour,minute:+o.minute};
  }
  function schedule(p){

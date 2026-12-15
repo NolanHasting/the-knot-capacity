@@ -4,90 +4,16 @@ let busy=false,lastData=null;
 function time(s){return s?new Date(s).toLocaleTimeString([],{timeZone:'America/New_York',hour:'numeric',minute:'2-digit'}):'—';}
 function hourLabel(h){return (h%12||12)+':00 '+(h<12?'AM':'PM');}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-const setDayChart=bindChartPoints($('dayChart'),$('daySelection'));
-const svg=(name,attr)=>`<${name} ${attr}/>`;
-function clearChart(text){setDayChart('<text x="45" y="125" fill="#bfbfbf" font-size="13">'+esc(text)+'</text>',{reset:true});}
-function dayChart(d){
- const history=(d.todayHistory||[]).filter(p=>Number.isFinite(p.count)&&Number.isFinite(Date.parse(p.timestamp))).sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
- const forecast=d.dataState==='live'?d.forecast:null;
- const points=(forecast?.points||[]).filter(p=>Number.isFinite(p?.minutes)&&Number.isFinite(p.count));
- if(!history.length){clearChart('No counts yet today');$('dayNote').textContent='';$('forecastType').textContent='';return;}
- // The first recorded point determines the graph's left edge; all time spacing is real.
- const start=Date.parse(history[0].timestamp),nowTs=Date.parse(d.sourceUpdated||d.updated);
- const lastTs=Date.parse(history[history.length-1].timestamp);
- const projected=Number.isFinite(nowTs)?points.map(p=>({...p,ts:nowTs+p.minutes*60000})):[];
- const showNow=d.dataState==='live'&&Number.isFinite(nowTs)&&nowTs>=start&&Number.isFinite(d.count);
- const maxTs=Math.max(lastTs,projected.at(-1)?.ts??lastTs,showNow?nowTs:lastTs);
- const span=Math.max(60000,maxTs-start);
- const all=[...history.map(p=>p.count),...(showNow?[d.count]:[]),...projected.map(p=>Number.isFinite(p.high)?p.high:p.count)];
- const mobile=window.matchMedia('(max-width: 600px)').matches;
- const width=mobile?360:600,height=mobile?234:250;
- $('dayChart').setAttribute('viewBox','0 0 '+width+' '+height);
- const yMax=Math.max(25,Math.ceil(Math.max(100,...all)/10)*10),left=mobile?38:44,right=mobile?352:588,top=19,bottom=mobile?192:206;
- const x=t=>left+(t-start)/span*(right-left),y=n=>bottom-n/yMax*(bottom-top);
- let marks='';for(let i=0;i<=4;i++){
-  const v=Math.round(yMax*i/4),yy=y(v);
-  marks+=svg('line',`x1="${left}" y1="${yy.toFixed(1)}" x2="${right}" y2="${yy.toFixed(1)}" stroke="#333"`);
-  marks+=`<text x="${left-7}" y="${(yy+4).toFixed(1)}" text-anchor="end" fill="#bfbfbf" font-size="${mobile?11:10}">${v}</text>`;
- }
- const historyLine=history.map((p,i)=>((i&&Date.parse(p.timestamp)-Date.parse(history[i-1].timestamp)<=10*60000)?'L':'M')+x(Date.parse(p.timestamp)).toFixed(2)+' '+y(p.count).toFixed(2)).join(' ');
- let shapes=`<path d="${historyLine}" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
- for(const event of (d.recounts||[])){
-  const ts=Date.parse(event.timestamp);
-  if(!Number.isFinite(ts)||!Number.isFinite(event.count))continue;
-  const cx=x(ts).toFixed(2),cy=y(event.count).toFixed(2);
-  const info='Inferred recount · '+time(event.timestamp)+' · '+event.count+' reported · down '+event.drop;
-  shapes+=`<path d="M${cx} ${(Number(cy)-6).toFixed(2)} l6 6 -6 6 -6 -6 Z" class="recount-mark" stroke="#111" stroke-width="1.5"><title>${esc(info)}</title></path>`;
- }
- if(projected.length>1){
-  const line=projected.map((p,i)=>(i?'L':'M')+x(p.ts).toFixed(2)+' '+y(p.count).toFixed(2)).join(' ');
-  const band=projected.every(p=>Number.isFinite(p.low)&&Number.isFinite(p.high));
-  if(band){
-  const upper=projected.map((p,i)=>(i?'L':'M')+x(p.ts).toFixed(2)+' '+y(p.high).toFixed(2)).join(' ');
-  const lower=projected.slice().reverse().map(p=>'L'+x(p.ts).toFixed(2)+' '+y(p.low).toFixed(2)).join(' ');
-  shapes+=`<defs><linearGradient id="forecastBand" x1="0" x2="1" y1="0" y2="0"><stop offset="0%" stop-color="#f0c468" stop-opacity=".08"/><stop offset="55%" stop-color="#f0c468" stop-opacity=".21"/><stop offset="100%" stop-color="#f0c468" stop-opacity=".3"/></linearGradient></defs>`;
-  shapes+=`<path d="${upper} ${lower} Z" fill="url(#forecastBand)" stroke="none"/>`;
-  shapes+=`<path d="${upper}" fill="none" stroke="#f0c468" stroke-opacity=".36" stroke-width="1" stroke-dasharray="3 5"/>`;
-  }
-  shapes+=`<path d="${line}" fill="none" stroke="#f0c468" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="7 5"/>`;
- }
- if(showNow){
-  const divider=x(nowTs);shapes+=svg('line',`x1="${divider.toFixed(2)}" y1="${top}" x2="${divider.toFixed(2)}" y2="${bottom}" stroke="#999" stroke-dasharray="3 6"`);
-  shapes+=`<text x="${Math.min(right-7,divider+6).toFixed(2)}" y="13" fill="#fff" font-size="10" text-anchor="${divider>right-65?'end':'start'}">NOW</text>`;
-  shapes+=`<g aria-hidden="true" pointer-events="none" fill="#70e6a2">
-   <circle class="now-pulse" cx="${divider}" cy="${y(d.count)}" r="5"/>
-   <circle class="now-dot" cx="${divider}" cy="${y(d.count)}" r="4" stroke="#000" stroke-width="1.25"/>
-  </g>`;
- }
- const ticks=[],tickCount=mobile?3:5;for(let i=0;i<tickCount;i++){
-  const ts=start+span*i/(tickCount-1);
-  ticks.push(`<text x="${(left+(right-left)*i/(tickCount-1)).toFixed(1)}" y="${mobile?216:232}" fill="#bfbfbf" font-size="${mobile?11:10}" text-anchor="${i===0?'start':i===tickCount-1?'end':'middle'}">${esc(time(new Date(ts).toISOString()))}</text>`);
- }
- // Invisible touch targets keep the chart visually clean, but accessible.
- const markers=[];
- for(let i=0;i<history.length;i+=Math.max(1,Math.ceil(history.length/110))){
-  const p=history[i],ts=Date.parse(p.timestamp);
-  if(showNow&&ts===nowTs)continue;
-  const label=time(p.timestamp)+': '+p.count+' reported';
-  markers.push('<circle class="chart-point" cx="'+x(ts).toFixed(2)+'" cy="'+y(p.count).toFixed(2)+'" r="'+(mobile?11:5)+'" fill="transparent" data-time="'+ts+'" data-kind="reported" data-info="'+esc(label)+'"/>');
- }
- for(const p of projected){
-  if(!Number.isFinite(p.count)||showNow&&p.ts===nowTs)continue;
-  const label=time(new Date(p.ts).toISOString())+': '+p.count+' forecast'+(Number.isFinite(p.low)&&Number.isFinite(p.high)?' · range '+p.low+'–'+p.high:'');
-  markers.push('<circle class="chart-point" cx="'+x(p.ts).toFixed(2)+'" cy="'+y(p.count).toFixed(2)+'" r="'+(mobile?11:5.5)+'" fill="transparent" data-time="'+p.ts+'" data-kind="forecast" data-info="'+esc(label)+'"/>');
- }
- for(const event of (d.recounts||[])){
-  if(!Number.isFinite(Date.parse(event.timestamp))||!Number.isFinite(event.count))continue;
-  const label='Inferred recount · '+time(event.timestamp)+' · '+event.count+' reported · down '+event.drop;
-  markers.push('<circle class="chart-point" cx="'+x(Date.parse(event.timestamp)).toFixed(2)+'" cy="'+y(event.count).toFixed(2)+'" r="'+(mobile?12:9)+'" fill="transparent" data-time="'+Date.parse(event.timestamp)+'" data-kind="recount" data-info="'+esc(label)+'"/>');
- }
- if(showNow){
-  const label=time(d.sourceUpdated||d.updated)+': '+d.count+' reported now';
-  markers.push(`<circle class="chart-point" cx="${x(nowTs)}" cy="${y(d.count)}" r="12" fill="transparent" data-time="${nowTs}" data-kind="now" data-info="${esc(label)}"/>`);
- }
- setDayChart(marks+shapes+markers.join('')+ticks.join(''));
- $('forecastType').textContent=projected.length?'Reported + forecast':'Reported counts';
- $('dayNote').textContent=projected.length?'The forecast ends at scheduled closing.':'';
+const setDayChart=bindChartPoints($('dayChart'),$('daySelection'),$('dayScrubber'),$('dayScrubberLabel'));
+async function readView(view,signal){
+ const timeout=AbortSignal.timeout(12000);
+ const active=signal&&AbortSignal.any?AbortSignal.any([timeout,signal]):signal||timeout;
+ if(window.KnotPreview)return window.KnotPreview(view,active);
+ const response=await fetch('/api/'+view,{signal:active,headers:{Accept:'application/json'}});
+ if(!response.ok)throw Error('Unable to load counts');
+ const result=await response.json();
+ if(result.ok!==true)throw Error('Invalid count data');
+ return result;
 }
 const HEAT_COLORS=[
  '#123f32','#196047','#257b4d','#40945b',
@@ -105,7 +31,7 @@ function renderHeat(cells){
  const heatmap=$('heatmap');
  const selected=heatmap.querySelector('.heat-cell[aria-pressed="true"]')?.dataset.key;
  const focused=heatmap.contains(document.activeElement);
- const tabStop=heatmap.querySelector('[tabindex="0"]')?.dataset.key||'0-7';
+ const tabStop=heatmap.querySelector('[tabindex="0"]')?.dataset.key||KnotSchedule.parts(new Date()).dow+'-17';
  let markup='<div class="heat-heading heat-corner" aria-hidden="true"></div>'+
   days.map(d=>'<div class="heat-heading">'+d+'</div>').join('');
  for(let h=7;h<23;h++){
@@ -169,8 +95,8 @@ function renderQuieterLater(d){
  const result=window.KnotExperience?.quieterLater(d);
  const clock=m=>{const h=Math.floor(m/60);return (h%12||12)+(m%60?':'+String(m%60).padStart(2,'0'):'')+' '+(h<12?'AM':'PM');};
  const closed=result?.state==='closed',recommended=result?.state==='recommended',now=result?.state==='not_quieter';
- $('bestQuick').textContent=recommended?clock(result.start):now?'Now':closed?'Closed':result?.state==='no_window'?'No later slot':'Unavailable';
- $('bestQuickNote').textContent=recommended?result.average+' people on average':now?'No quieter hour forecast':closed?'Check tomorrow’s forecast':result?.state==='no_window'?'Not enough time before closing':'Waiting for a fresh forecast';
+ $('bestQuick').textContent=recommended?clock(result.start):now?'Try now':closed?'Closed':result?.state==='no_window'?'No slot':'—';
+ $('bestQuickNote').textContent=recommended?result.average+' people on average':now?'No quieter hour expected':closed?'Choose another date':result?.state==='no_window'?'Too close to closing':'No current forecast';
 }
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 function renderCount(value){
@@ -198,34 +124,37 @@ function render(d){
 
  const state=d.dataState||'offline',live=state==='live',delayed=state==='delayed',closed=state==='closed';
  const color=d.color||'#70e6a2';
- const connection=({live:'Open now',delayed:'Delayed',closed:'Closed',offline:'Offline'}[state]||'Offline');
+ const connection=({live:'Live',delayed:'Delayed',closed:'Closed',offline:'Offline'}[state]||'Offline');
  if($('connection').textContent!==connection)$('connection').textContent=connection;$('liveDot').style.background=live?'#70e6a2':delayed?'#ffc65c':closed?'#a0a0a0':'#ff6767';
  $('liveDot').dataset.state=state;
  renderCount(closed||state==='offline'||!Number.isFinite(d.count)?'—':d.count);
  $('status').textContent=live?({GREAT:'Quiet',GOOD:'Moderate',BAD:'Very busy',QUIET:'Quiet',MODERATE:'Moderate',BUSY:'Busy','VERY BUSY':'Very busy','AT CAPACITY':'At capacity'}[d.label]||''):'';
+ if(live&&Number.isFinite(d.max)&&d.count>=d.max)$('status').textContent='At capacity';
  $('status').style.color=live?color:delayed?'#ffc65c':'#ff6767';
- $('open').textContent=closed?(d.closureNotice?'Holiday closure':'Outside gym hours'):live?'':delayed?'Last reported count':'Count unavailable';
- const movement=live?(d.trend==='rising'?['↑','Getting busier']:d.trend==='falling'?['↓','Getting quieter']:['→','Steady']):null;
- $('trend').textContent=movement?movement[0]+' '+movement[1]:'No live trend';
+ $('open').textContent=closed?'Outside gym hours':live?'':delayed?'Last reported count':'Count unavailable';
+ const movement=live?(d.trend==='rising'?['↑','Count rising']:d.trend==='falling'?['↓','Count falling']:['→','Steady']):null;
+ const settling=live&&d.trendPer30==null&&(d.lastStaffRecount||d.lastInferredRecount)&&Date.parse(d.sourceUpdated)-Date.parse((d.lastStaffRecount||d.lastInferredRecount).timestamp)<10*60000;
+ $('trend').textContent=settling?'After recount':live&&d.trendPer30==null?'Checking trend':movement?movement[0]+' '+movement[1]:'';
  $('trend').style.color=live?'#fff':'#aaa';
  $('fill').style.width=closed||state==='offline'||!Number.isFinite(d.percent)?'0%':Math.min(100,d.percent)+'%';$('fill').style.background=color;
  $('capacity').textContent=closed?'Outside gym hours':state!=='offline'&&Number.isFinite(d.percent)?d.percent+'% of capacity':'Capacity unavailable';
- $('updated').textContent=d.sourceUpdated?'Updated '+time(d.sourceUpdated)+' ET':'No reading received';
+ $('updated').textContent=closed?'Check the forecast for another day':d.sourceUpdated&&state!=='offline'?'Updated '+time(d.sourceUpdated)+' ET':'Waiting for a fresh count';
  const change=live?d.reportedChange30:null;
  $('rate').textContent=change&&Number.isFinite(change.change)?(change.change>0?'+':'')+change.change:'—';
- $('rateNote').textContent=change?'Reported count change':'Not enough recent data';
+ const recountAt=Date.parse((d.lastStaffRecount||d.lastInferredRecount)?.timestamp);
+ $('rateNote').textContent=change?(recountAt>Date.parse(change.from)&&recountAt<=Date.parse(change.to)?'Includes a staff recount':'Reported change'):'No recent comparison';
  $('usual').textContent=d.typicalNow==null?'—':d.typicalNow;
- $('usualNote').textContent=Number.isFinite(d.typicalNow)?'Average of past reports':'Unavailable';
+ $('usualNote').textContent=live&&Number.isFinite(d.typicalNow)?'':Number.isFinite(d.typicalNow)?'Average reported count':'No past counts';
  const horizon=d.forecast?.horizonMinutes;
  const hour=live&&horizon>60&&d.forecast.points?.find(p=>p.minutes===60);
  $('next').textContent=Number.isFinite(hour?.count)?hour.count:'—';
- $('nextNote').textContent=Number.isFinite(hour?.count)?'Expected crowd':
+ $('nextNote').textContent=Number.isFinite(hour?.count)?(Number.isFinite(hour.low)&&Number.isFinite(hour.high)?'Range of '+hour.low+'–'+hour.high:'Expected crowd'):
   live&&Number.isFinite(horizon)&&horizon<=60?'Closing within an hour':'Forecast unavailable';
- 
+
  renderQuieterLater(d);
- renderHeat(d.heatmap);window.updateMemberExperience?.(d);
+ window.updateMemberExperience?.(d);
 }
-function errorState(message){
+function errorState(){
  lastData=null;window.dispatchEvent(new CustomEvent('knot:status',{detail:null}));
  window.updateMemberExperience?.(null);
  $('connection').textContent='Offline';$('liveDot').style.background='#ff6767';
@@ -233,19 +162,41 @@ function errorState(message){
  $('status').textContent='';$('status').style.color='#ff6767';renderCount('—');
  $('open').textContent='Count unavailable';$('trend').textContent='No live trend';$('fill').style.width='0%';
  $('rate').textContent='—';$('rateNote').textContent='Unavailable';$('next').textContent='—';$('usual').textContent='—';$('bestQuick').textContent='Unavailable';$('bestQuickNote').textContent='Unavailable';$('usualNote').textContent='—';$('nextNote').textContent='Unavailable';
- $('updated').textContent='No reading received';$('capacity').textContent='Capacity unavailable';
+ $('updated').textContent='No reading received';$('capacity').textContent='';
  if(!$('heatmap').children.length)renderHeat([]);
 }
+let weeklyChecked=0,weeklyLoading=false;
+async function refreshWeekly(){
+ if(weeklyLoading||Date.now()-weeklyChecked<5*60000)return;
+ weeklyLoading=true;
+ try{
+  const data=await readView('weekly');
+  if(!Array.isArray(data.heatmap))throw Error('Weekly patterns unavailable');
+  renderHeat(data.heatmap);
+  weeklyChecked=Date.now();
+ }catch{
+  if(!$('heatmap').children.length)renderHeat([]);
+ }finally{weeklyLoading=false;}
+}
 async function refresh(){
+ refreshWeekly();
  if(busy)return;
  busy=true;$('refresh').setAttribute('aria-disabled','true');
  try{
-  const res=await fetch('/api/status',{cache:'default',headers:{Accept:'application/json'}});
-  let data;try{data=await res.json();}catch{throw Error('Firebase /api/status did not return JSON (HTTP '+res.status+'). Confirm the getOccupancy function was deployed.');}
-  if(!res.ok||!data||data.ok!==true)throw Error((data&&data.error)||('API HTTP '+res.status));
+  let data=await readView('live');
+  if(data.dataState==='live'&&(!Number.isFinite(data.count)||!Number.isFinite(Date.parse(data.sourceUpdated))))throw Error('Invalid reading');
+  if(data.dataState==='live'){
+   const age=Date.now()-Date.parse(data.sourceUpdated);
+   if(age>1800000||age< -60000)throw Error('Unreliable timestamp');
+   if(age>180000)data={...data,dataState:'delayed',forecast:null,occupancyEstimate:null};
+  }
   render(data);
- }catch(err){errorState(err.message||String(err));}
- finally{busy=false;$('refresh').removeAttribute('aria-disabled');}
+ }catch{
+  if(lastData&&Number.isFinite(lastData.count)&&Number.isFinite(Date.parse(lastData.sourceUpdated))&&
+   Date.parse(lastData.sourceUpdated)<=Date.now()+60000&&Date.now()-Date.parse(lastData.sourceUpdated)<=30*60000&&KnotSchedule.open(KnotSchedule.parts(new Date()))){
+   render({...lastData,dataState:'delayed',forecast:null,occupancyEstimate:{count:lastData.count,basis:'last_reported',experimental:true}});
+  }else errorState();
+ }finally{busy=false;$('refresh').removeAttribute('aria-disabled');}
 }
 $('refresh').onclick=refresh;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

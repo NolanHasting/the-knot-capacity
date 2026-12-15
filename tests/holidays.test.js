@@ -11,6 +11,14 @@ for(const day of ['2026-12-16','2026-12-24','2026-12-31','2027-01-10']){
  assert.equal(L.Schedule.notice(p(day,'16:59')),null);assert.match(L.Schedule.notice(p(day,'17:00')),/Gym closed/);
  assert.equal(L.forecast(30,0,{},at(day,'16:59')).horizonMinutes,1);
 }
+const party='2026-12-17';
+for(const [time,open] of [['09:59',false],['10:00',true],['16:59',true],['17:00',false]]){
+ assert.equal(L.openNow(p(party,time)),open);
+ assert.equal(L.allowed(at(party,time)),open);
+}
+assert.match(L.Schedule.notice(p(party,'09:59')),/Opens at 10 AM/);
+assert.match(L.Schedule.notice(p(party,'17:00')),/Closed at 5 PM/);
+assert.equal(L.forecast(30,0,{},at(party,'16:59')).horizonMinutes,1);
 assert.equal(L.openNow(p('2027-01-01','11:59')),false);assert.equal(L.openNow(p('2027-01-01','12:00')),true);
 assert.match(L.Schedule.notice(p('2027-01-01','11:59')),/12 PM/);assert.equal(L.Schedule.notice(p('2027-01-01','12:00')),null);
 for(const day of ['2026-12-07','2026-12-08','2027-01-09']){
@@ -34,6 +42,9 @@ assert.equal(L.reportedChange30(closed.points,at('2026-11-26','14:01')),null);
 const legacy=[{date:'2026-11-26',bins:[{minute:840,count:100,samples:50}]}];
 assert.equal(H.future('2026-12-03',legacy).points.length,0);
 const profile={days:5,recounts:10,profiles:Object.fromEntries(Array.from({length:7},(_,dow)=>[dow,Array.from({length:64},(_,i)=>({minute:420+i*15,count:40,days:5}))]))};
+assert.equal(S.futureDay(party,profile).points[0].minute,600);
+assert.equal(S.futureDay(party,profile).points.at(-1).minute,1020);
+assert.equal(H.historical({date:party,points:[point(party,'09:59',100),point(party,'10:00',20),point(party,'16:59',30),point(party,'17:00',100)]},party).summary.average,25);
 assert.equal(S.futureDay('2026-12-24',profile).points.at(-1).minute,1020);
 assert.equal(S.futureDay('2026-12-25',profile).points.length,0);
 assert.equal(S.futureDay('2027-01-01',profile).points[0].minute,720);

@@ -3,6 +3,8 @@ const assert=require('node:assert/strict'),P=require('../functions/product'),M=r
 const id='12345678-1234-1234-1234-123456789abc';
 const e=P.validateEvent({event:'page_view',channel:'direct',visitor:id,session:id,email:'ignored'});
 assert(!('email' in e));assert.throws(()=>P.validateEvent({...e,event:'anything'}));assert.throws(()=>P.validateEvent({...e,visitor:'bad'}));
+for(const channel of ['instagram','facebook','reddit','email','qr','social'])assert.equal(P.validateEvent({...e,channel}).channel,channel);
+assert.throws(()=>P.validateEvent({...e,channel:'random input'}));
 const a=P.aggregate({},e,{newDay:true,isNew:true,newSession:true});assert.equal(a.visitors,1);assert.equal(a.newVisitors,1);assert.equal(a.sessions,1);
 const b=P.aggregate(a,e,{newDay:false,isNew:false,newSession:false});assert.equal(b.visitors,1);assert.equal(b.sessions,1);
 assert(!('contact' in P.feedbackView({kind:'crowd',contact:'private'})));

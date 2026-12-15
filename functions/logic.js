@@ -6,11 +6,7 @@ const MAX=100;
 const HOURS={0:[7,22],1:[7,23],2:[7,23],3:[7,23],4:[7,23],5:[7,23],6:[7,22]};
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-function parts(date){
- const chunks=new Intl.DateTimeFormat('en-US',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',weekday:'short'}).formatToParts(date);
- const o=Object.fromEntries(chunks.map(c=>[c.type,c.value]));
- return {day:`${o.year}-${o.month}-${o.day}`,dow:DAYS.indexOf(o.weekday),hour:+o.hour,minute:+o.minute};
-}
+const parts=Schedule.parts;
 const hoursFor=p=>Schedule.schedule(p).hours;
 const openNow=Schedule.open;
 const allowed=Schedule.allowed;
@@ -30,11 +26,11 @@ function slope(points,now,count){
  const rows=[...(points||[]),{timestamp:now.toISOString(),count}].filter(r=>Number.isFinite(r.count)&&Number.isFinite(Date.parse(r.timestamp))&&allowed(r.timestamp))
   .map(r=>({x:(Date.parse(r.timestamp)-latest)/60000,y:r.count}))
   .filter(r=>r.x>=-45&&r.x<=0).sort((a,b)=>a.x-b.x);
- // Any rapid decrease can be a staff reconciliation, not a sustained departure trend.
+ // Start a new trend after any recount or long collection gap.
  // Estimate movement only from the latest post-reconciliation segment.
  let reset=0;
  for(let i=1;i<rows.length;i++){
-  if(rows[i].x-rows[i-1].x>0&&rows[i].x-rows[i-1].x<=3 && rows[i-1].y>rows[i].y)reset=i;
+  if(rows[i].x>rows[i-1].x && (rows[i].x-rows[i-1].x>10 || rows[i-1].y>rows[i].y))reset=i;
  }
  if(reset)rows.splice(0,reset);
  if(rows.length<3||rows[rows.length-1].x-rows[0].x<10)return null;
@@ -74,6 +70,15 @@ function trend(rate,open){
  if(rate>=4)return {key:'rising',label:'FILLING UP',arrow:'↑'};
  if(rate<=-4)return {key:'falling',label:'DECREASING',arrow:'↓'};
  return {key:'steady',label:'STEADY',arrow:'→'};
+}
+function priorTypical(weekly,p){
+ const a=weekly[`${p.dow}-${p.hour}`]||{};
+ // Compare a live hour with completed days. Its own scans would pull the comparison toward itself.
+ if(p.day&&a.lastDay===p.day&&Number.isFinite(a.completedDays)){
+  return {average:a.completedDays?Math.round(a.completedMeanSum/a.completedDays):null,
+   samples:Math.max(0,a.n-a.activeN),days:a.completedDays};
+ }
+ return typical(weekly,p);
 }
 function typical(weekly,p){
  const a=weekly[`${p.dow}-${p.hour}`];
@@ -231,7 +236,7 @@ function forecast(count,rate,weekly,now,correction=null){
 function summarize(status,day,week,now=new Date()){
  const recent=((day&&day.points)||[]).filter(x=>allowed(x.timestamp)),p=parts(now);
  const current=status||{open:false,count:null,label:'CLOSED',level:'closed',color:'#98A29B',updated:null};
- const currentTypical=typical(week||{},p);
+ const currentTypical=priorTypical(week||{},p);
  const dataPoints=week&&week.total?week.total:0,count=current.count;
  return {...current,ok:true,max:MAX,percent:count==null?null:Math.round(count/MAX*100),
   todayHistory:recent,history:recent.slice(-90),reportedChange30:reportedChange30(recent,now),heatmap:heatmap(week||{}),bestTimes:best(week||{},now),
@@ -240,4 +245,4 @@ function summarize(status,day,week,now=new Date()){
   note:dataPoints<30?'Baseline building: early patterns are provisional.':dataPoints<500?'Early patterns emerging.':'Historical patterns are developing.',
   insight:current.open?`${count} people last counted. `+(currentTypical.average===null?'Same-hour history is still building.':`Typical for this weekday and hour: ${currentTypical.average} (${currentTypical.days} days).`):'Outside configured gym hours. CLOSED is based on the schedule.'};
 }
-module.exports={Schedule,hoursFor,allowed,TZ,MAX,HOURS,parts,openNow,remainingMinutes,crowd,slope,reportedChange30,trend,typical,forecast,addWeekly,heatmap,best,summarize};
+module.exports={Schedule,hoursFor,allowed,TZ,MAX,HOURS,parts,openNow,remainingMinutes,crowd,slope,reportedChange30,trend,typical,priorTypical,forecast,addWeekly,heatmap,best,summarize};

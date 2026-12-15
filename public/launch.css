@@ -323,3 +323,57 @@
   .tracker .capacity-meter .fill { background: Highlight !important; forced-color-adjust: none; }
   .recount-mark { fill: LinkText; }
 }
+
+/* Preserve the tracker layout as the available space and text size change. */
+.tracker :is(.panel, .tile, .history-control, .history-control input, .plan-results, .climb-preferences, fieldset, .reading-update) { min-width: 0; }
+.tracker :is(input, select, textarea, .history-control, .brand) { max-width: 100%; }
+.tracker :is(.count-context, .tile, .share-status, .plan-results, footer) { overflow-wrap: anywhere; }
+.tracker :is(.history-toolbar, .reading-meta, .crowd-state, footer) { flex-wrap: wrap; }
+.tracker .history-control button { flex: none; }
+.tracker .history-control input { flex: 1 1 12rem; }
+.tracker .chart {
+  --sun: #f0c468;
+  --lime: #70e6a2;
+  --coral: var(--recount);
+  aspect-ratio: auto;
+  touch-action: pan-y pinch-zoom;
+  cursor: crosshair;
+}
+.chart text { fill: #bfbfbf; font: 11px system-ui, sans-serif; }
+.chart .now-text { fill: white; font-size: 10px; }
+.chart .grid { stroke: #333; }
+.chart .series { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.chart .projected { stroke: var(--sun); stroke-dasharray: 7 5; }
+.chart .recount-mark { stroke: #111; stroke-width: 1.5; }
+.chart #cursor { fill: black; stroke-width: 2; }
+.chart #guide { stroke: #aaa; stroke-dasharray: 2 3; }
+.timeline-panel:has(#dayScrubber:focus-visible) .chart-scroll { outline: 2px solid #fff; }
+button.threshold-row {
+  appearance: none;
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  font-family: inherit;
+  border: 0;
+  border-bottom: 1px solid var(--divider);
+  cursor: pointer;
+}
+button.threshold-row:hover strong { text-decoration: underline; }
+@media (max-width: 700px) {
+  .tracker .masthead { flex-wrap: wrap; }
+  .tracker .history-control { width: 100%; }
+  .tracker .history-control input { width: 0; }
+}
+@media (max-width: 600px) {
+  .tracker .launch-nav { padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right)); }
+  .tracker .launch-nav a { min-width: 0; padding-inline: 4px; }
+  .tracker :is(button, input, a, summary, select) { scroll-margin-block: 8px; }
+}
+@media (max-width: 360px) {
+  .tracker .history-control { gap: 4px; }
+  .tracker .history-control input { padding-inline: 3px; }
+  .tracker .reading-update { margin-inline-start: 0; }
+  .tracker .heat { grid-template-columns: 36px repeat(7, minmax(0, 1fr)); gap: 2px; }
+  .tracker .threshold-row { grid-template-columns: minmax(0, 1fr) 19% auto; gap: 6px; }
+}

@@ -32,18 +32,31 @@ async function token(account,password){
  const oldDay='2000-01-01';
  const initialPrint=(await db.doc('productDaily/'+day).get()).data()?.channels?.print||0;
  await Promise.all([
-  db.doc('system/current').set({...L.crowd(reading,true),open:true,sourceUpdated:stamp,updated:stamp,count:reading}),
-  db.doc('days/'+day).set({points:[{timestamp:stamp,count:reading}]}),
+  db.doc('system/current').set({...L.crowd(reading,true),open:true,sourceUpdated:stamp,updated:stamp,count:reading,internalOnly:true}),
+  db.doc('days/'+day).set({points:[{timestamp:stamp,count:reading,internalOnly:true}]}),
   db.doc('productDaily/'+oldDay).set({sessions:1}),
   db.doc('forecastScores/'+oldDay).set({model:'v3-recount-provisional'}),
   db.doc('forecastScores/'+day).set({model:'recount-seasonal-v4'})
  ]);
  const status=await call('status');
- assert.equal(status.status,200);assert.equal((await status.json()).count,L.openNow(L.parts(now))?reading:null);
+ assert.equal(status.status,200);const payload=await status.json();
+ assert.equal(payload.count,L.openNow(L.parts(now))?reading:null);
+ assert(!JSON.stringify(payload).includes('internalOnly'));
+ assert.equal(status.headers.get('x-content-type-options'),'nosniff');
  assert(status.headers.get('cache-control'));
+ const live=await (await call('live')).json();
+ assert.equal(live.count,L.openNow(L.parts(now))?reading:null);
+ assert(!('todayHistory' in live)&&!('heatmap' in live)&&!('forecastAccuracy' in live));
+ const chart=await (await call('chart')).json();
+ assert.equal(chart.date,day);
+ assert.equal(chart.todayHistory.length,L.openNow(L.parts(now))?1:0);
+ assert.equal((await (await call('weekly')).json()).heatmap.length,112);
+
  const report={kind:'suggestion',clientId:randomUUID(),message:'Local launch test '+randomUUID(),contact:randomUUID()+'@example.invalid',contactConsent:true};
  assert.equal((await post('feedback',report,preview)).status,403);
+ assert.equal((await post('feedback',{...report,clientId:[report.clientId]})).status,400);
  assert.equal((await post('feedback',report)).status,201);
+ assert.equal((await post('feedback',{...report,clientId:report.clientId.toUpperCase()})).status,429);
  const event={event:'page_view',channel:'print',visitor:randomUUID(),session:randomUUID(),viewId:randomUUID()};
  assert.equal((await post('event',event,preview)).status,403);
  assert.equal((await post('event',event)).status,201);
@@ -60,7 +73,14 @@ async function token(account,password){
  const [adminToken,viewerToken]=await Promise.all([token(admin,password),token(viewer,password)]);
  const withToken=token=>({headers:{Authorization:'Bearer '+token}});
  assert.equal((await call('admin',withToken(viewerToken))).status,403);
+ const staffWrite=token=>call('admin',{method:'POST',headers:{...withToken(token).headers,...json,Origin:origin},body:JSON.stringify({count:reading,timestamp:stamp})});
+ assert.equal((await staffWrite(viewerToken)).status,403);
+ assert.equal((await staffWrite(adminToken)).status,L.allowed(stamp)?201:400);
+ if(L.allowed(stamp))assert.equal((await db.doc('staffHeadcounts/'+day).get()).data().points[0].source,'staff');
+
+ assert.equal((await call('admin',{headers:{...withToken(adminToken).headers,Origin:preview}})).status,403);
  const result=await call('admin',withToken(adminToken));
+ assert.match(result.headers.get('cache-control'),/no-store/);
  const dash=await result.json();
  assert.equal(result.status,200,JSON.stringify(dash));
  assert.equal(dash.daily[0].date,day);

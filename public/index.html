@@ -17,13 +17,13 @@
 "name":"Knot Capacity","url":"https://climbtheknot.live/",
 "description":"Independent live crowd tracker for The Knot Climbing Gym in Gainesville, Florida."},
 {"@type":"WebPage","@id":"https://climbtheknot.live/#webpage",
-"url":"https://climbtheknot.live/","name":"The Knot Climbing Gym — Live Crowd & Capacity Tracker",
-"isPartOf":{"@id":"https://climbtheknot.live/#website"},
-"about":{"@type":"Place","name":"The Knot Climbing Gym","address":{"@type":"PostalAddress",
+"url":"https://climbtheknot.live/","name":"How busy is The Knot Climbing Gym in Gainesville?",
+"inLanguage":"en-US","description":"Latest reported count, estimated attendance, hourly forecasts and typical climb times in Gainesville, Florida.","isPartOf":{"@id":"https://climbtheknot.live/#website"},
+"about":{"@type":"SportsActivityLocation","name":"The Knot Climbing Gym","address":{"@type":"PostalAddress",
 "streetAddress":"704 S Main St","addressLocality":"Gainesville",
-"addressRegion":"FL","addressCountry":"US"},"url":"https://climbtheknot.com/"}}]}
+"postalCode":"32601","addressRegion":"FL","addressCountry":"US"},"url":"https://climbtheknot.com/"}}]}
 </script>
-<title>The Knot Climbing Gym Live Capacity & Crowd Forecast | Gainesville, FL</title>
+<title>The Knot Climbing Gym | Live Count &amp; Forecast in Gainesville, FL</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
 <link rel="apple-touch-icon" href="/logo.png">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/launch.css"></head>
@@ -75,7 +75,7 @@
    <div class="count-top"><h2 id="outlook-heading">Crowd outlook</h2><span id="hoursNow" class="fine">Regular hours</span></div>
    <div class="tiles">
     <div class="tile"><h3>Last 30 minutes</h3><strong id="rate">—</strong><small id="rateNote">Reported count change</small></div>
-    <div class="tile"><h3>Typical count</h3><strong id="usual">—</strong><small id="usualNote">Average of past reports</small><small id="comparison"></small></div>
+    <div class="tile"><h3>Typical count</h3><strong id="usual">—</strong><small id="usualNote">Past reports at this time</small><small id="comparison"></small></div>
     <div class="tile"><h3>In one hour</h3><strong id="next">—</strong><small id="nextNote">Waiting for a forecast</small></div>
     <div class="tile quieter-tile"><h3>Quieter later</h3><strong id="bestQuick">—</strong><small id="bestQuickNote">Waiting for a forecast</small></div>
    </div>
@@ -99,12 +99,13 @@
   </div>
   <div class="charthead">
    <div id="historySummary" class="history-summary" aria-live="polite">Today</div>
-   <span id="forecastType"></span>
+   <span id="selectedHours"></span>
   </div>
   <div class="chart-scroll"><svg class="chart" id="dayChart" viewBox="0 0 600 250" role="img" aria-label="Crowd by time on the selected date" aria-describedby="dayNote"></svg></div>
   <div class="legend" aria-label="Chart legend">
    <span data-series="reported"><i></i>Reported</span><span data-series="forecast"><i class="forecast"></i>Forecast</span><span data-series="range"><i class="band"></i>Estimated range</span><span data-series="recounts"><i class="recount"></i>Recount</span>
   </div>
+  <label id="dayScrubberLabel" class="sr-only" hidden>Explore timeline <input id="dayScrubber" type="range" min="0" max="0" value="0" aria-describedby="daySelection"></label>
   <p class="graph-selection" id="daySelection" aria-live="polite">Select a point to see the count.</p>
   <p class="chartnote" id="dayNote"></p>
  </article>
@@ -131,7 +132,7 @@
   <div class="plan-results">
    <h3 id="weeklyPreference">Suggested sessions</h3>
    <div id="besttimes" aria-live="polite"></div>
-   <p class="fine plan-note">Preferences stay on this device.</p>
+   <p class="fine plan-note">Choose a date above to plan ahead. Preferences stay on this device.</p>
   </div>
  </div>
 </section>
@@ -150,10 +151,10 @@
 <div class="tracker-section tracker-information">
  <details class="panel lower-detail" id="about">
   <summary>FAQ</summary>
-  <p>Knot Capacity is an independent project for The Knot Climbing Gym in Gainesville. The gym’s public counter rises with check-ins, and staff periodically correct it. A drop can suggest a recount. Forecasts use past readings and can change throughout the day.</p>
+  <p>Knot Capacity is an independent project for The Knot Climbing Gym in Gainesville. The gym’s public counter rises with check-ins, and staff periodically correct it. The tracker treats a drop between consecutive valid readings as a staff recount. The predicted actual count estimates how many people are still inside. Forecasts use past recounts and adjust as the gym gets busier or quieter.</p>
   <p>Regular hours are 7 AM–11 PM on weekdays and 7 AM–10 PM on weekends, Eastern time. Check the <a href="https://climbtheknot.com/closures/">gym’s closure notices</a> before visiting.</p>
  </details>
- <details class="panel member-panel lower-detail" id="feedback"><summary>Send feedback</summary><p class="fine">Report crowds while at the gym, or send a suggestion. No account needed.</p><form id="feedbackForm"><fieldset class="feedback-switch choice-group"><legend class="sr-only">Feedback type</legend><label><input type="radio" name="feedbackKind" value="crowd" checked> Report crowds</label><label><input type="radio" name="feedbackKind" value="suggestion"> Suggestion</label></fieldset><div id="crowdFields"><fieldset class="crowd-options choice-group"><legend>How busy is it right now?</legend><label><input type="radio" name="crowdRating" value="quiet" required> Quiet</label><label><input type="radio" name="crowdRating" value="moderate"> Moderate</label><label><input type="radio" name="crowdRating" value="busy"> Busy</label><label><input type="radio" name="crowdRating" value="very_busy"> Very busy</label></fieldset><fieldset class="crowd-options choice-group"><legend>Does the gym’s count look right? <span class="fine">(optional)</span></legend><label><input type="radio" name="accuracyRating" value="accurate"> Yes</label><label><input type="radio" name="accuracyRating" value="lower"> Too high</label><label><input type="radio" name="accuracyRating" value="higher"> Too low</label></fieldset><label class="check-label"><input id="onSite" type="checkbox" required> I'm at the gym now.</label><details><summary> Add an approximate headcount</summary><label>People you can see<input id="observedCount" type="number" min="0" max="300" step="1" inputmode="numeric"></label></details></div><div id="messageWrap" hidden><label>Your suggestion<textarea id="message" maxlength="1500" rows="3" placeholder="What could we improve?"></textarea></label></div><details id="contactDetails"><summary>Request a reply (optional)</summary><label>Email or phone<input id="contact" maxlength="150" autocomplete="off"></label><label class="check-label"><input id="contactConsent" type="checkbox"> You may contact me about this feedback.</label></details><p class="fine">Feedback is private. Contact details are optional and used only to reply. Please do not identify other climbers.</p><button class="refresh" id="submitFeedback" type="submit">Send feedback</button><p id="feedbackStatus" role="status"></p></form></details>
+ <details class="panel member-panel lower-detail" id="feedback"><summary>Send feedback</summary><p class="fine">Report crowds while at the gym, or send a suggestion. No account needed.</p><form id="feedbackForm" method="post" action="/api/feedback"><fieldset class="feedback-switch choice-group"><legend class="sr-only">Feedback type</legend><label><input type="radio" name="feedbackKind" value="crowd" checked> Report crowds</label><label><input type="radio" name="feedbackKind" value="suggestion"> Suggestion</label></fieldset><div id="crowdFields"><fieldset class="crowd-options choice-group"><legend>How busy is it right now?</legend><label><input type="radio" name="crowdRating" value="quiet" required> Quiet</label><label><input type="radio" name="crowdRating" value="moderate"> Moderate</label><label><input type="radio" name="crowdRating" value="busy"> Busy</label><label><input type="radio" name="crowdRating" value="very_busy"> Very busy</label></fieldset><fieldset class="crowd-options choice-group"><legend>Does the gym’s count look right? <span class="fine">(optional)</span></legend><label><input type="radio" name="accuracyRating" value="accurate"> Yes</label><label><input type="radio" name="accuracyRating" value="lower"> Too high</label><label><input type="radio" name="accuracyRating" value="higher"> Too low</label></fieldset><label class="check-label"><input id="onSite" type="checkbox" required> I'm at the gym now.</label><details><summary> Add an approximate headcount</summary><label>People you can see<input id="observedCount" type="number" min="0" max="300" step="1" inputmode="numeric"></label></details></div><div id="messageWrap" hidden><label>Your suggestion<textarea id="message" maxlength="1500" rows="3" placeholder="What could we improve?"></textarea></label></div><details id="contactDetails"><summary>Request a reply (optional)</summary><label>Email or phone<input id="contact" maxlength="150" autocomplete="off"></label><label class="check-label"><input id="contactConsent" type="checkbox"> You may contact me about this feedback.</label></details><p class="fine">Feedback is private. Contact details are optional and used only to reply. Please do not identify other climbers.</p><button class="refresh" id="submitFeedback" type="submit">Send feedback</button><p id="feedbackStatus" role="status"></p></form></details>
  <details class="panel lower-detail footer-privacy">
   <summary>Privacy &amp; settings</summary>
   <p>Climbing preferences stay on this device. Usage analytics are on by default. Browser identifiers help count visits, return visits and feature use, including through Google Analytics. No account is needed. You can turn analytics off anytime.</p>
